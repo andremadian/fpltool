@@ -11,7 +11,7 @@ from brief.availability import needs_doubt_note
 from brief.chips import ChipAdvice
 from brief.model import Projection
 from brief.optimise import Solution
-from brief.rivals import CAPTAIN_NEAR_TIE, Mode, Rival, rival_projection
+from brief.rivals import CAPTAIN_NEAR_TIE, CAPTAIN_SHIELD_PTS, Mode, Rival, captain_odds, rival_projection
 from brief.squad import MySquad
 from brief.types import Player
 
@@ -20,6 +20,8 @@ log = logging.getLogger(__name__)
 PAYLOAD_VERSION = 1
 HIT_COST = 4  # points a single extra transfer costs
 CAPTAIN_OPTIONS = 5  # XI players listed by captain basis on the captain card
+RIVAL_CAPTAIN_ODDS = 3        # most likely captains listed per rival row
+MIN_SHOWN_CAPTAIN_PROB = 0.05  # odds below this are left off the rival row
 
 
 def scenario_key(ft: int, hits: int) -> str:
@@ -82,16 +84,16 @@ def _basis_slot(player: Player, projs: dict[int, Projection], gw: int) -> dict:
     return {**_slot(player, projs, gw), "basis": _r1(_basis(projs, player.id, gw))}
 
 
-def _rival_counts(rivals: list[Rival], my_entry: int) -> tuple[int, dict[int, int], dict[int, int]]:
-    """(n rivals with picks excluding me, owners per player, captainers per player)."""
+def _rival_counts(rivals: list[Rival], my_entry: int) -> tuple[int, dict[int, int], dict[int, float]]:
+    """(n rivals with picks excluding me, owners per player, expected captainers per player)."""
     active = [r for r in rivals if r.entry_id != my_entry and r.picks is not None]
     owners: dict[int, int] = {}
-    captains: dict[int, int] = {}
+    captains: dict[int, float] = {}
     for r in active:
         for pick in r.picks or []:
             owners[pick["element"]] = owners.get(pick["element"], 0) + 1
-            if pick.get("is_captain"):
-                captains[pick["element"]] = captains.get(pick["element"], 0) + 1
+        for pid, prob in captain_odds(r).items():
+            captains[pid] = captains.get(pid, 0.0) + prob
     return len(active), owners, captains
 
 
@@ -195,15 +197,21 @@ def _captain_reason(cap: Player, xi: list[int], gw: int, players: dict[int, Play
 
 def _captain_block(
     sol: Solution, gw: int, players: dict[int, Player], projs: dict[int, Projection],
-    mode: Mode, n: int, captains: dict[int, int],
+    mode: Mode, n: int, captains: dict[int, float],
 ) -> dict:
     """The captain PlayerSlot plus its captain basis and reason."""
     cap = players[sol.captain[gw]]
     reason = _captain_reason(cap, sol.xi[gw], gw, players, projs)
     if mode.kind == "defend":
-        k = captains.get(cap.id, 0)
-        if k > 0:
-            reason += f" · {k}/{n} {_rivals(n)} likely {'captains' if n == 1 else 'captain'} him"
+        k = captains.get(cap.id, 0.0)
+        gap = max(_basis(projs, p, gw) for p in sol.xi[gw]) - _basis(projs, cap.id, gw)
+        expected = f"{_r1(k)} of {n} {_rivals(n)} expected to captain him"
+        if mode.target is not None and mode.target.picks is not None:
+            expected += f" ({mode.target.player_name} {round(100 * captain_odds(mode.target).get(cap.id, 0.0))}%)"
+        if k >= MIN_SHOWN_CAPTAIN_PROB and CAPTAIN_NEAR_TIE < gap <= CAPTAIN_SHIELD_PTS:
+            reason += f" · shield pick: {expected}, so a haul can't eat your lead"
+        elif k >= MIN_SHOWN_CAPTAIN_PROB:
+            reason += f" · {expected}"
     elif mode.target is not None and mode.target.picks is not None:
         captained = {p["element"] for p in mode.target.picks if p.get("is_captain")}
         if cap.id not in captained:
@@ -268,15 +276,25 @@ def _round_chip(chip: ChipAdvice) -> dict:
 
 def _rival_row(r: Rival, mode: Mode, projs: dict[int, Projection], gw: int,
                players: dict[int, Player]) -> dict:
-    """One league-table row with projected points and captain."""
+    """One league-table row with projected points, most likely captain and captain odds.
+
+    `last_captain` is the captain in his last known picks (last GW's, before the deadline).
+    """
     proj = rival_projection(r, projs, gw)
-    cap = None
+    cap = last = None
+    odds_rows: list[dict] = []
     if r.picks is not None:
-        cap_id = next((p["element"] for p in r.picks if p.get("is_captain")), None)
-        cap = players[cap_id].name if cap_id in players else None
+        last_id = next((p["element"] for p in r.picks if p.get("is_captain")), None)
+        last = players[last_id].name if last_id in players else None
+        odds = captain_odds(r)
+        ranked = sorted((p for p in odds if p in players), key=lambda p: (-odds[p], p))
+        cap = players[ranked[0]].name if ranked else None
+        odds_rows = [{"id": p, "name": players[p].name, "prob": round(odds[p], 2)}
+                     for p in ranked[:RIVAL_CAPTAIN_ODDS] if odds[p] >= MIN_SHOWN_CAPTAIN_PROB]
     return {"entry_id": r.entry_id, "team_name": r.team_name, "player_name": r.player_name,
             "rank": r.rank, "total": r.total,
             "projected_points": None if proj is None else _r1(proj), "captain": cap,
+            "last_captain": last, "captain_odds": odds_rows,
             "is_target": mode.target is not None and r.entry_id == mode.target.entry_id}
 
 

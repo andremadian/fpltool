@@ -1,4 +1,6 @@
 """Tests for brief.rivals: mode, utility weights, near-tie guardrail, captaincy, rival projections."""
+import math
+
 from brief.model import Projection
 from brief.rivals import (
     Mode, Rival, captain_share, decide_mode, optimise_with_guardrail, ownership,
@@ -12,9 +14,9 @@ def _pick(pid: int, pos: int, mult: int = 1, cap: bool = False) -> dict:
     return {"element": pid, "position": pos, "multiplier": mult, "is_captain": cap, "is_vice_captain": False}
 
 
-def _rival(eid: int, rank: int, total: int, picks=None, chip=None) -> Rival:
-    """Build a Rival."""
-    return Rival(eid, f"T{eid}", f"N{eid}", rank, total, picks, chip)
+def _rival(eid: int, rank: int, total: int, picks=None, chip=None, odds=None) -> Rival:
+    """Build a Rival (optionally with captain odds)."""
+    return Rival(eid, f"T{eid}", f"N{eid}", rank, total, picks, chip, odds or {})
 
 
 def _proj(pid: int, pts: float) -> Projection:
@@ -136,6 +138,60 @@ def test_captain_chase_avoids_target_captain():
     # target captains every candidate -> lowest own_captain share
     only = {1: _proj(1, 8.0), 2: _proj(2, 7.0)}
     assert pick_captain([1, 2], only, 10, mode, {1: 0.5}) == (1, 2)
+
+
+def test_captain_defend_shield_takes_rivals_captain():
+    """Defend: the rivals' captain wins within 1.5 of the top basis, but not beyond it."""
+    target = _rival(2, 2, 90, [_pick(2, 1, 2, True)])
+    mode = Mode("defend", 1, 100, target, -10)
+    near = {1: _proj(1, 6.1), 2: _proj(2, 5.1), 3: _proj(3, 4.0)}
+    assert pick_captain([1, 2, 3], near, 10, mode, {2: 1.0}) == (2, 1)
+    far = {1: _proj(1, 7.0), 2: _proj(2, 5.1), 3: _proj(3, 4.0)}
+    assert pick_captain([1, 2, 3], far, 10, mode, {2: 1.0}) == (1, 2)
+
+
+def test_captain_shield_needs_target_or_majority():
+    """A captain shared by under half the rivals (and not the target's) isn't shielded."""
+    target = _rival(2, 2, 90, [_pick(1, 1, 2, True)])
+    mode = Mode("defend", 1, 100, target, -10)
+    projs = {1: _proj(1, 6.1), 2: _proj(2, 5.1), 3: _proj(3, 6.0)}
+    assert pick_captain([2, 3], projs, 10, mode, {1: 0.6, 2: 0.4}) == (3, 2)
+    assert pick_captain([2, 3], projs, 10, mode, {2: 0.5}) == (2, 3)
+
+
+def test_captain_shield_off_in_chase():
+    """Chase never shields: a rival-captained player 1 point worse stays vice."""
+    target = _rival(9, 2, 90, [_pick(2, 1, 2, True)])
+    mode = Mode("chase", 3, 80, target, 10)
+    projs = {1: _proj(1, 6.1), 2: _proj(2, 5.1)}
+    assert pick_captain([1, 2], projs, 10, mode, {2: 1.0}) == (1, 2)
+
+
+def test_shield_uses_target_odds_not_last_flag():
+    """Last GW's armband is ignored when odds exist: the shield follows the target's likely captain."""
+    picks = [_pick(1, 1, 2, True), _pick(2, 2)]  # flagged captain last GW: P1
+    target = _rival(2, 2, 90, picks, odds={1: 0.3, 2: 0.7})
+    mode = Mode("defend", 1, 100, target, -10)
+    projs = {1: _proj(1, 6.1), 2: _proj(2, 5.1)}
+    assert pick_captain([1, 2], projs, 10, mode, {1: 0.3, 2: 0.7}) == (2, 1)
+    unsure = _rival(2, 2, 90, picks, odds={1: 0.6, 2: 0.4})
+    assert pick_captain([1, 2], projs, 10, Mode("defend", 1, 100, unsure, -10), {1: 0.6, 2: 0.4}) == (1, 2)
+
+
+def test_captain_share_averages_odds():
+    """Expected captain share is the mean of each rival's odds."""
+    s = [_rival(1, 1, 100), _rival(2, 2, 90, [_pick(9, 1)], odds={9: 0.8, 8: 0.2}),
+         _rival(3, 3, 80, [_pick(8, 1, 2, True)])]
+    share = captain_share(s, 1)
+    assert math.isclose(share[9], 0.4) and math.isclose(share[8], 0.6)
+
+
+def test_rival_projection_expected_captain():
+    """With odds, the armband adds P(captain) x points instead of last GW's doubling."""
+    projs = {1: _proj(1, 6.0), 2: _proj(2, 4.0), 3: _proj(3, 2.0)}
+    picks = [_pick(1, 1, 2, True), _pick(2, 2), _pick(3, 12, 0)]
+    r = _rival(1, 1, 0, picks, odds={1: 0.5, 2: 0.5})
+    assert math.isclose(rival_projection(r, projs, 10), 10.0 + 0.5 * 6.0 + 0.5 * 4.0)
 
 
 def test_rival_projection_captain_and_bench():

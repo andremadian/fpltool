@@ -6,6 +6,7 @@ import requests
 
 import fpl_brief_engine
 from brief import data, fpl_api
+from brief.model import Projection
 from brief.types import Fixture, HistoryRow
 from tests.conftest import POSITIONS, PRICES, SQUAD_IDS, club_of
 
@@ -370,3 +371,24 @@ def test_main_preseason_is_ok_skip(main_env, monkeypatch: pytest.MonkeyPatch) ->
     assert [(t, r["status"], r["season"]) for t, r in sb.inserts] == [
         ("pipeline_runs", "skipped_preseason", "2026/27")]
     assert pings == [True]
+
+
+def test_build_rivals_captain_odds_from_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With projections, a rival gets target-GW captain odds from his recent armbands; I get none."""
+    def fetch(entry_id: int, gw: int) -> dict | None:
+        """Rival 200 captained 23 in GW9 and GW8, 24 in GW7; GW6 errors and is skipped."""
+        if gw == 6:
+            raise requests.ConnectionError("dropped")
+        return _picks(RIVAL_SQUAD, 24 if gw == 7 else 23)
+    monkeypatch.setattr(fpl_api, "fetch_entry_picks", fetch)
+    standings = [{"entry": e, "entry_name": "", "player_name": "", "rank": i, "total": 0}
+                 for i, e in enumerate((200, MY_ENTRY), start=1)]
+    projs = {pid: Projection(pid, {TARGET: 5.0}, {TARGET: 5.0}, {TARGET: 90.0}) for pid in RIVAL_SQUAD}
+
+    rivals = fpl_brief_engine.build_rivals(standings, MY_ENTRY, _picks(SQUAD_IDS, 31), TARGET, projs)
+
+    by_id = {r.entry_id: r for r in rivals}
+    odds = by_id[200].captain_probs
+    assert max(odds, key=odds.get) == 23 and odds[23] > odds[24] > odds[3]
+    assert abs(sum(odds.values()) - 1.0) < 1e-9
+    assert by_id[MY_ENTRY].captain_probs == {}

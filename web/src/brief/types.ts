@@ -96,8 +96,19 @@ export interface RivalRow {
   rank: number
   total: number
   projected_points: number | null
+  /** Most likely captain for the target GW (estimated; picks are hidden until the deadline). */
   captain: string | null
+  /** Captain in his last known picks (last GW's). Absent in briefs before Nov 2026. */
+  last_captain?: string | null
+  /** Most likely captains with P(captain) 0-1, highest first. Absent in briefs before Nov 2026. */
+  captain_odds?: CaptainOdds[]
   is_target: boolean
+}
+
+export interface CaptainOdds {
+  id: number
+  name: string
+  prob: number
 }
 
 export interface BriefInputs {

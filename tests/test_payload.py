@@ -116,12 +116,24 @@ def test_defend_suffixes_and_rival_rows(players, projs, make_proj):
     payload = _build(players, projs, scen, mode=mode, rivals=rivals, sells={7: 4})
     s = payload["scenarios"]["1_0"]
     assert s["transfers"][0]["reason"].endswith("owned by 1 of 1 rival")
-    assert s["captain"]["reason"].endswith("1/1 rival likely captains him")
+    assert s["captain"]["reason"].endswith("1.0 of 1 rival expected to captain him (N1 100%)")
     assert [r["entry_id"] for r in payload["rivals"]] == [1, 2]
     assert payload["rivals"][0]["is_target"] and payload["rivals"][0]["captain"] == "P31"
+    assert payload["rivals"][0]["last_captain"] == "P31"
+    assert payload["rivals"][0]["captain_odds"] == [{"id": 31, "name": "P31", "prob": 1.0}]
     assert payload["rivals"][1]["projected_points"] is None and payload["rivals"][1]["captain"] is None
     assert s["priority_sells"][0]["reason"] == "Out for 4 of the next 5 GWs"
     assert s["net_gain_window"] == 10.0
+
+
+def test_defend_shield_captain_reason(players, projs, make_proj):
+    """A defend captain 0.5-1.5 below the top basis, captained by rivals, reads as a shield pick."""
+    _boost(projs, make_proj, 11, 6.6)
+    rivals = [_rival(ME, 1), _rival(1, 2, [_pick(11, 1), _pick(31, 2, True)])]
+    mode = Mode("defend", 1, 99, rivals[1], 1)
+    scen = [ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])]
+    reason = _build(players, projs, scen, mode=mode, rivals=rivals)["scenarios"]["1_0"]["captain"]["reason"]
+    assert reason.endswith("shield pick: 1.0 of 1 rival expected to captain him (N1 100%), so a haul can't eat your lead")
 
 
 def test_payload_json_serialisable(players, projs):

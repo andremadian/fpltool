@@ -223,7 +223,14 @@ function RivalItem({ rival }: { rival: RivalRow }) {
       <span className="brief-rank">{rival.rank}</span>
       <span className="brief-rival-name">
         {rival.player_name}
-        {rival.captain && <small className="brief-captain"> (C) {rival.captain}</small>}
+        {rival.captain_odds && rival.captain_odds.length > 0 ? (
+          <small className="brief-captain">
+            {' '}
+            (C?) {rival.captain_odds.map((c) => `${c.name} ${Math.round(c.prob * 100)}%`).join(' · ')}
+          </small>
+        ) : (
+          rival.captain && <small className="brief-captain"> (C) {rival.captain}</small>
+        )}
       </span>
       <span className="brief-num">
         {rival.projected_points === null ? 'no squad yet' : pts(rival.projected_points)}
@@ -256,11 +263,19 @@ export function RivalsCard({ scenario, rivals }: { scenario: Scenario; rivals: R
       {rivals.length === 0 ? (
         <p className="brief-note">No rivals tracked.</p>
       ) : (
-        <ul className="brief-list">
-          {shown.map((r) => (
-            <RivalItem key={r.entry_id} rival={r} />
-          ))}
-        </ul>
+        <>
+          <ul className="brief-list">
+            {shown.map((r) => (
+              <RivalItem key={r.entry_id} rival={r} />
+            ))}
+          </ul>
+          {rivals.some((r) => r.captain_odds && r.captain_odds.length > 0) && (
+            <p className="brief-note">
+              (C?) Captain odds are estimates: picks stay hidden until the deadline, so they
+              blend each rival's recent armbands with this week's projections.
+            </p>
+          )}
+        </>
       )}
     </Card>
   )

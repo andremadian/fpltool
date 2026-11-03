@@ -32,6 +32,7 @@ from postgrest.exceptions import APIError
 from supabase import Client, create_client
 
 from brief import data, fpl_api
+from brief.captaincy import CAPTAIN_HISTORY_GWS, captain_probabilities
 from brief.availability import availability, can_buy, is_priority_sell
 from brief.chips import evaluate_chips, solve_freehit, solve_wildcard
 from brief.model import Projection, project_all
@@ -255,15 +256,43 @@ def as_of_gw(history: dict, transfers: list[dict], gw: int) -> tuple[dict, list[
     return trimmed, [t for t in transfers if t["event"] <= gw]
 
 
-def build_rivals(standings: list[dict], my_entry: int, my_picks: dict, target: int) -> list[Rival]:
+def _captain_of(picks: dict) -> int | None:
+    """The captain's player id in a picks payload."""
+    return next((p["element"] for p in picks["picks"] if p.get("is_captain")), None)
+
+
+def recent_captains(entry_id: int, picks_gw: int, picks: dict, target: int) -> list[tuple[int, int]]:
+    """(gw, captain) over the CAPTAIN_HISTORY_GWS GWs before `target`; a failed fetch drops that GW."""
+    found = {picks_gw: picks}
+    for gw in range(target - 1, max(target - 1 - CAPTAIN_HISTORY_GWS, 0), -1):
+        if gw in found:
+            continue
+        try:
+            older = fpl_api.fetch_entry_picks(entry_id, gw)
+        except Exception as exc:
+            logger.info("Captain history GW%d for entry %s failed (%s); skipping it", gw, entry_id, exc)
+            continue
+        if older is not None:
+            found[gw] = older
+    captains = [(gw, _captain_of(p)) for gw, p in found.items() if gw > target - 1 - CAPTAIN_HISTORY_GWS]
+    return [(gw, cap) for gw, cap in captains if cap is not None]
+
+
+def build_rivals(
+    standings: list[dict], my_entry: int, my_picks: dict, target: int,
+    projs: dict[int, Projection] | None = None,
+) -> list[Rival]:
     """A Rival per league entry (me included); a rival whose picks can't be fetched gets None.
 
     Every squad is normalised to no chip: last GW's chip never applies to the target GW.
+    With `projs`, each rival also gets target-GW captain odds from his recent captaincy
+    and this GW's projections (his visible captain is last GW's).
     """
     if not any(row["entry"] == my_entry for row in standings):
         raise RuntimeError(f"My entry {my_entry} is not in league standings — check tracked_leagues")
     rivals: list[Rival] = []
     for row in standings:
+        odds: dict[int, float] = {}
         if row["entry"] == my_entry:
             picks: dict | None = my_picks
         else:
@@ -272,7 +301,11 @@ def build_rivals(standings: list[dict], my_entry: int, my_picks: dict, target: i
                 picks = found[1] if found else None
             except Exception as exc:
                 logger.warning("Picks for entry %s failed (%s); treating as no squad yet", row["entry"], exc)
-                picks = None
+                found, picks = None, None
+            if found is not None and projs is not None:
+                xi = [p["element"] for p in found[1]["picks"] if p["position"] <= 11]
+                history = recent_captains(row["entry"], found[0], found[1], target)
+                odds = captain_probabilities(xi, history, projs, target)
         rivals.append(Rival(
             entry_id=row["entry"],
             team_name=row.get("entry_name") or "",
@@ -281,6 +314,7 @@ def build_rivals(standings: list[dict], my_entry: int, my_picks: dict, target: i
             total=row.get("total") or 0,
             picks=normalise_picks(picks["picks"]) if picks else None,
             chip=None,
+            captain_probs=odds,
         ))
     return rivals
 
@@ -366,7 +400,7 @@ def run(sb: Any, now: datetime) -> dict:
     my_history, my_transfers = as_of_gw(my_history, my_transfers, picks_gw)
     squad = build_my_squad(my_history, my_transfers, my_picks, players, gw1_prices(history), target)
     standings = fpl_api.fetch_league_standings(league_id)
-    rivals = build_rivals(standings, my_entry, my_picks, target)
+    rivals = build_rivals(standings, my_entry, my_picks, target, projs)
     mode = decide_mode(rivals, my_entry)
     logger.info("Mode %s: rank %d, target %s, gap %d", mode.kind, mode.my_rank,
                 mode.target.player_name if mode.target else "none", mode.gap)
