@@ -34,7 +34,9 @@ def test_chance_75_target_only() -> None:
 
 
 def test_chance_0_no_date() -> None:
-    assert availability(_p("i", 0), WINDOW, _gws(), TODAY) == [0, 0.5, 1, 1, 1]
+    """Unknown return date: out two GWs, then 50%, then fit."""
+    assert availability(_p("i", 0, "Thigh injury - Unknown return date"), WINDOW, _gws(), TODAY) == [0, 0, 0.5, 1, 1]
+    assert availability(_p("i", 0), WINDOW[:3], _gws(), TODAY) == [0, 0, 0.5]
 
 
 def test_return_date_blocks_until_date() -> None:
@@ -78,7 +80,7 @@ def test_parse_return_date_recent_past_is_stale() -> None:
 def test_stale_return_date_uses_no_date_rules() -> None:
     """A 0% player whose news date has passed falls back to the no-date rules."""
     p = _p("i", 0, "Knee injury - Expected back 20 Oct")
-    assert availability(p, WINDOW, _gws(), TODAY) == [0, 0.5, 1, 1, 1]
+    assert availability(p, WINDOW, _gws(), TODAY) == [0, 0, 0.5, 1, 1]
 
 
 def test_cannot_buy_50() -> None:
@@ -93,6 +95,9 @@ def test_can_buy_75_with_note() -> None:
     assert needs_doubt_note(p)
 
 
-def test_priority_sell_three_out() -> None:
-    assert is_priority_sell([0, 0, 0, 1, 1])
-    assert not is_priority_sell([0, 0, 0.5, 1, 1])
+def test_priority_sell_two_out() -> None:
+    """Out for 2 of the 3-GW window is a priority sell; 1 GW out or a 50% doubt isn't."""
+    assert is_priority_sell([0, 0, 0.5])
+    assert is_priority_sell(availability(_p("i", 0), WINDOW[:3], _gws(), TODAY))
+    assert not is_priority_sell([0, 0.5, 1])
+    assert not is_priority_sell(availability(_p("d", 50), WINDOW[:3], _gws(), TODAY))

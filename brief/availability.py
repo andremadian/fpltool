@@ -11,6 +11,11 @@ _DATE_RE = re.compile(r"(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov
 _BAN_RE = re.compile(r"(\d+)[\s-]*(?:match|game)", re.I)
 # A news date that passed at most this many days ago is stale, not next year's.
 STALE_NEWS_DAYS = 120
+# A 0% player with no usable return date ("Unknown return date"): out for this many
+# GWs, then 50%, then fit. Injuries the club won't date usually last more than a week.
+NO_DATE_OUT_GWS = 2
+# Fully out for at least this many window GWs = priority sell (2 of a 3-GW window).
+PRIORITY_SELL_GWS = 2
 
 
 def parse_return_date(news: str, today: date) -> date | None:
@@ -54,7 +59,7 @@ def _no_date_rules(player: Player, size: int) -> list[float]:
     if chance is None:
         chance = 0 if player.status in ("i", "d") else 100
     if chance == 0:
-        out = [0.0, 0.5] + [1.0] * size
+        out = [0.0] * NO_DATE_OUT_GWS + [0.5] + [1.0] * size
     elif chance < 100:
         out = [chance / 100] + [1.0] * size
     else:
@@ -94,5 +99,5 @@ def needs_doubt_note(player: Player) -> bool:
 
 
 def is_priority_sell(mults: list[float]) -> bool:
-    """True when the player is fully out for three or more GWs."""
-    return sum(1 for m in mults if m == 0.0) >= 3
+    """True when the player is fully out for PRIORITY_SELL_GWS or more window GWs."""
+    return sum(1 for m in mults if m == 0.0) >= PRIORITY_SELL_GWS
