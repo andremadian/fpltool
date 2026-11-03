@@ -5,7 +5,9 @@ Binary variables per pool player p and window GW g:
     x_pg   p starts in GW g
     c_pg   p captains in GW g
 plus one integer h = paid (hit) transfers. The objective maximises, per GW,
-    u_p * (pts*x + pts*c + bench_weight*pts*(s - x)) - 4h.
+    w_g * u_p * (pts*x + pts*c + bench_weight*pts*(s - x)) - 4h,
+where w_g = GW_DECAY ** (position of g in the window) front-loads the target GW.
+The weights only steer the choice; raw_total and every displayed figure stay raw.
 The vice-captain carries no objective weight, so it is picked after the solve:
 the best `captain_basis` in the XI other than the captain.
 """
@@ -35,6 +37,9 @@ POOL_PER_POSITION = 40
 # Deterministic tie-break: each incoming player costs a hair (scaled by id), so
 # identical inputs give identical answers and exact ties keep current players.
 INCOMING_TIEBREAK = 1e-6
+# Per-GW objective weight: the target GW counts 1.0, the next 0.8, then 0.64, ...
+# Near-term points are more certain, so a transfer must pay off soon to win.
+GW_DECAY = 0.8
 
 
 @dataclass(frozen=True)
@@ -140,8 +145,8 @@ def optimise(
     cost = np.zeros(n_vars)
     for p in pool:
         u = utility.get(p, 1.0)
-        for g in window:
-            pts = _points(projs, p, g)
+        for gi, g in enumerate(window):
+            pts = GW_DECAY ** gi * _points(projs, p, g)
             cost[s_col[p]] -= u * bench_weight * pts
             cost[x_col[p, g]] -= u * (1 - bench_weight) * pts
             cost[c_col[p, g]] -= u * pts

@@ -105,3 +105,13 @@ def test_zero_transfers_when_no_gain(players, projs, my_squad, window, make_proj
     sol = optimise(projs, players, my_squad, window, max_transfers=2, free_transfers=1)
     assert sol.transfers_in == [23]
     assert sol.hit_cost == 0
+
+
+def test_gw_decay_prefers_points_sooner(players, projs, my_squad, window, make_proj) -> None:
+    """Two buys with equal raw window totals: the one who scores in the target GW wins."""
+    late = {g: 0.0 for g in window} | {window[-1]: 30.0}
+    soon = {g: 0.0 for g in window} | {window[0]: 30.0}
+    projs[23] = make_proj(23, late)  # unowned MID, lower id: wins an undecayed tie
+    projs[24] = make_proj(24, soon)  # unowned MID
+    sol = optimise(projs, players, my_squad, window, max_transfers=1, free_transfers=1)
+    assert sol.transfers_in == [24]

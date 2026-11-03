@@ -60,8 +60,8 @@ Summary log line at end: `Phase 2 run complete: N leagues, N rivals, N squad sna
 Third engine, same ops conventions (`wait_for_supabase`, `assert_schema` requiring 0014, `pipeline_runs` row on every run, `HEALTHCHECK_URL_BRIEF` ping). Modules live in `brief/` (`data`, `fpl_api`, `model`, `window`, `squad`, `optimise`, `rivals`, `chips`, `payload`, …); tests in `tests/` (`.venv/bin/python -m pytest`).
 
 1. Read this season's `player_history`/`player_daily` from Supabase and the live bootstrap, fixtures, my picks/history/transfers and rivals' picks from the FPL API; target GW = first GW whose deadline is in the future
-2. Project every player over a 5-GW window (decayed form, fixture strength from opponent xG/xGC, minutes security, set pieces — model constants in `brief/model.py`, set-piece takers in `brief/set_pieces.py`)
-3. Decide rival mode (Defend/Chase), then solve 15 scenarios (FT 1–5 x hits 0/4/8) with a scipy `milp`, plus Free Hit / Wildcard / Bench Boost / Triple Captain evaluations
+2. Project every player over a 3-GW window (`WINDOW_SIZE` in `brief/window.py`; decayed form, fixture strength from opponent xG/xGC, minutes security, set pieces — model constants in `brief/model.py`, set-piece takers in `brief/set_pieces.py`)
+3. Decide rival mode (Defend/Chase), then solve 15 scenarios (FT 1–5 x hits 0/4/8) with a scipy `milp` whose objective front-loads the target GW (`GW_DECAY` 0.8 per GW: weights 1.0/0.8/0.64), plus Free Hit / Wildcard / Bench Boost / Triple Captain evaluations
 4. Insert one row into `weekly_brief` (`payload` jsonb holds all scenarios, chips, rival comparison and the inputs used so a wrong answer can be traced)
 
 `--dry-run` computes the payload, logs the summary and writes JSON to `~/Library/Logs/fplsniper/brief-dryrun.json` without touching the DB. Known limit: the public API can't see transfers queued for the upcoming GW, so the brief assumes none were made since the last deadline.
@@ -157,6 +157,7 @@ The GW-ahead model used to live in a scratchpad and was lost and rebuilt three t
 - **Last week's chips are normalised away:** when reading anyone's latest picks (rivals and me), a chip played last GW is ignored for squad shape, and Free Hit weeks are skipped in favour of the pre-Free-Hit squad — otherwise a Free Hit squad is mistaken for the real one.
 - **Pre-season skip:** with no picks to read yet the run records `skipped_preseason` in `pipeline_runs` and writes nothing.
 - **Flagged-minutes rule:** a GW with an availability flag (injury/doubt) is dropped from the minutes-security sample only when the player played 0 minutes that GW; a flagged player who still played keeps the GW, so a fit regular starter isn't projected to bench forever. If filtering empties the sample the unfiltered one is used.
+- **Short, front-loaded horizon (Nov 2026):** the window was cut from 5 GWs to 3 and the optimiser objective weights each GW by `GW_DECAY ** i` (1.0/0.8/0.64), at the user's request — projections beyond ~3 GWs are too noisy to plan around, and near-term points are worth more. Like the rival bonus, the weights only steer the choice: `raw_total`, gains and hit notes stay raw. Side effects: chip timing and the Wildcard comparison also look only 3 GWs ahead, and the decay makes a -4 hit slightly harder to justify (later-GW gains count less against a full-price hit).
 - **Old curated views (0008–0013) stay in the DB unused**, and the old `sql/queries` files are left alone — dropping them isn't worth the risk, and the user edits those queries by hand.
 - **The model is not backtested.** The constants come from the original scratchpad model's notes, not a fit to historical points; backtesting is in TODOS.
 

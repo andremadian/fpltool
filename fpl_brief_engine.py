@@ -1,7 +1,7 @@
 """FPL Sniper weekly brief engine.
 
 Wires the `brief/` modules together: reads the live FPL API plus this season's
-Supabase history, projects every player over a 5-GW window, solves 15
+Supabase history, projects every player over a 3-GW window, solves 15
 (free transfers x max hits) scenarios with rival-aware tie-breaking, evaluates
 chips, and writes one row into `weekly_brief` for the PWA to read.
 

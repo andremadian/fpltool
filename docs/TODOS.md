@@ -27,7 +27,7 @@ User-side prerequisites for 3B: a Vercel account (free Hobby tier), and the Supa
 
 - [ ] **Fix `.gitignore` so `web/src/lib/` is tracked** — the Python `lib/` rule also ignores `web/src/lib/`, so `supabaseClient.ts` has never been committed and a fresh clone can't build the PWA. Fix: add a `!web/src/lib/` exception. Left unapplied because `.gitignore` has uncommitted user edits — apply it yourself, then `git add web/src/lib/`.
 - [ ] **Backtest the projection model** — constants were tuned by hand-checked cases, never against historical points.
-- [ ] **Season-long chip planning** — chips are evaluated within the 5-GW window only.
+- [ ] **Season-long chip planning** — chips are evaluated within the 3-GW window only.
 - [ ] **Queued-transfer awareness** — the public API can't show transfers made for the upcoming GW; the brief assumes none.
 
 ## Then (Phase 4 — the Sniper Brief)

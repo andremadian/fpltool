@@ -18,5 +18,6 @@ def test_target_gw_first_future_deadline() -> None:
 
 def test_window_capped_at_38() -> None:
     """The window never runs past GW38."""
-    assert window_gws(36) == [36, 37, 38]
-    assert window_gws(10) == [10, 11, 12, 13, 14]
+    assert window_gws(37) == [37, 38]
+    assert window_gws(10) == [10, 11, 12]
+    assert window_gws(10, size=5) == [10, 11, 12, 13, 14]

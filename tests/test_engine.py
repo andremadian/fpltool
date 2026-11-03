@@ -117,7 +117,7 @@ def test_run_end_to_end_with_fakes(faked: None) -> None:
 
     assert payload["season"] == "2026/27"
     assert payload["gw"] == TARGET
-    assert payload["window"] == [10, 11, 12, 13, 14]
+    assert payload["window"] == [10, 11, 12]
     assert payload["deadline"] == _deadline(TARGET).isoformat()
     assert len(payload["scenarios"]) == 15
     assert payload["mode"]["kind"] == "chase"

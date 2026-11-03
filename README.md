@@ -233,7 +233,7 @@ FPL re-issues player IDs, team IDs (1–20) and fixture IDs every season, so all
 
 ## Weekly brief (Phase 3D)
 
-`fpl_brief_engine.py` projects every player over a 5-GW window, solves 15 transfer scenarios (free transfers 1-5 x hits 0/4/8) with rival-aware tie-breaking, evaluates chips, and writes one row to `weekly_brief`. The PWA is one screen with five cards — Transfers, Best XI, Captain, You vs rivals, Chips — and picks the scenario client-side.
+`fpl_brief_engine.py` projects every player over a 3-GW window (target GW weighted highest), solves 15 transfer scenarios (free transfers 1-5 x hits 0/4/8) with rival-aware tie-breaking, evaluates chips, and writes one row to `weekly_brief`. The PWA is one screen with five cards — Transfers, Best XI, Captain, You vs rivals, Chips — and picks the scenario client-side.
 
 Setup: apply `supabase/migrations/0014_weekly_brief.sql`, set `HEALTHCHECK_URL_BRIEF` in `.env` (optional), install the `com.fplsniper.brief` plist (see Scheduling above — it runs daily 9:30am + Saturday 10:30am WIB).
 
