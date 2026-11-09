@@ -17,18 +17,45 @@
 -- two rows for a player. Use that to find double-up boom candidates.
 --
 -- Requires: migrations 0001 (base), 0002 (xgc), 0003 (fixtures),
--- 0005 (season). All CTEs filter to the latest season in `fixtures`
--- so multi-season history never blends under re-issued player IDs.
+-- 0005 (season), 0013 (players_master.last_seen_season).
+--
+-- SEASON SAFETY (decisions #10, #13, #14). Every source is pinned to the
+-- latest season in `fixtures`, and the club-enumeration join is additionally
+-- pinned on `players_master.last_seen_season`:
+--   - player_history / team_history hold every season; without the filter
+--     the "last 5" window silently reaches back into last season's GW38.
+--   - players_master is upserted by id and never deleted, and FPL re-issues
+--     both player IDs and team IDs 1-20 each season — so enumerating players
+--     by club without `last_seen_season` attaches last season's leftovers to
+--     whichever club inherited their old team_id.
+-- team_history is itself keyed through players_master, so it is only valid
+-- for the current season — which is exactly how it is used here.
+--
+-- EARLY SEASON. The `params` CTE below matters: with N gameweeks played the
+-- "last 5" window is at most N games, so the mid-season thresholds
+-- (3 games / 180 mins) return ZERO rows until GW3. Defaults here are set for
+-- the opening weeks; raise them to 3 / 180 from GW5 onward. Note that with
+-- fewer than 3 GWs played, form_3gw == form_recent and form_delta == 0 —
+-- the acceleration signal only becomes meaningful once the 3GW and 5GW
+-- windows actually differ (GW4+). The score is also a bare product with no
+-- smoothing, so any zero factor zeroes the row.
 --
 -- Tunable knobs:
+--   - params.min_games / params.min_mins — appearance thresholds (see above)
 --   - LIMIT
 --   - rn <= 5 — window size for player + team aggregates
---   - games_played >= 3, mins >= 180 — minimum-recency filters
 --   - position filter
---   - Add `and price <= 7.0` to the final WHERE for budget options
+--   - Add `and pm.price <= 7.0` to the final WHERE for budget options
+--   - Uncomment the `gw_horizon` filter in `upcoming` to score only the next
+--     N gameweeks instead of every remaining fixture
 -- ============================================
 
-with current_season as (
+with params as (
+  select 1  as min_games,   -- raise to 3   from GW5 onward
+         60 as min_mins,    -- raise to 180 from GW5 onward
+         3  as gw_horizon   -- only used if the filter below is uncommented
+),
+current_season as (
   select max(season) as season from fixtures
 ),
 last_5_per_player as (
@@ -68,19 +95,30 @@ upcoming as (
   from fixtures
   where finished = false and gw is not null
     and season = (select season from current_season)
+    -- and gw <= (select min(gw) from fixtures
+    --            where finished = false and gw is not null
+    --              and season = (select season from current_season))
+    --           + (select gw_horizon from params) - 1
 ),
+-- Only current-season players may be enumerated by club: team IDs 1-20 are
+-- re-issued each season, so a leftover row would otherwise attach itself to
+-- whichever club inherited its old team_id.
 player_fixtures as (
   select pm.id as player_id, pm.team_id as player_team_id,
          u.gw, u.kickoff_time, 'H' as venue,
          u.away_team_id as opponent_team_id, u.home_difficulty as fdr
   from upcoming u
-  join players_master pm on pm.team_id = u.home_team_id
+  join players_master pm
+    on pm.team_id = u.home_team_id
+   and pm.last_seen_season = (select season from current_season)
   union all
   select pm.id as player_id, pm.team_id as player_team_id,
          u.gw, u.kickoff_time, 'A' as venue,
          u.home_team_id as opponent_team_id, u.away_difficulty as fdr
   from upcoming u
-  join players_master pm on pm.team_id = u.away_team_id
+  join players_master pm
+    on pm.team_id = u.away_team_id
+   and pm.last_seen_season = (select season from current_season)
 )
 select
   pm.web_name,
@@ -98,6 +136,7 @@ select
               2
             )
   end                                                         as form_delta,
+  pr.recent_games                                             as gp_window,
   pf.gw                                                       as upcoming_gw,
   pf.kickoff_time,
   pf.venue,
@@ -120,8 +159,8 @@ join teams pt on pt.id = pf.player_team_id
 join teams ot on ot.id = pf.opponent_team_id
 join player_recent pr on pr.player_id = pm.id
 join team_def td on td.team_id = pf.opponent_team_id
-where pr.recent_games >= 3
-  and pr.recent_mins >= 180
+where pr.recent_games >= (select min_games from params)
+  and pr.recent_mins  >= (select min_mins  from params)
   and pm.position in ('MID', 'FWD', 'DEF')
 order by projection_score desc, pf.gw asc
 limit 30;

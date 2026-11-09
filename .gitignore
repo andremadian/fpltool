@@ -48,3 +48,4 @@ ENV/
 
 # Logs
 *.log
+.gstack/
