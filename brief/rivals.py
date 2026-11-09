@@ -21,6 +21,8 @@ CAPTAIN_NEAR_TIE = 0.5  # captain candidates are within this of the top captain_
 # biggest single swing against me. Worth up to this much captain_basis vs the top pick.
 CAPTAIN_SHIELD_PTS = 1.5
 SHIELD_MIN_SHARE = 0.5  # a player counts as "the rivals' captain" when at least half captain him
+# Defend near-tie break: a rival captain share below this is noise, so the higher basis wins.
+CONSENSUS_MIN_SHARE = 0.25
 
 
 @dataclass(frozen=True)
@@ -183,7 +185,8 @@ def pick_captain(
 ) -> tuple[int, int]:
     """Choose (captain, vice) from the XI.
 
-    Defend: the shield captain if there is one, else the most-captained near-tie.
+    Defend: the shield captain if there is one, else the most-captained near-tie
+    (counting only shares of at least CONSENSUS_MIN_SHARE; otherwise the top basis).
     Chase: rival mode only breaks near-ties in captain_basis.
     """
     def basis(pid: int) -> float:
@@ -196,7 +199,11 @@ def pick_captain(
     if mode.kind == "defend":
         captain = shield_captain(xi, basis, mode, own_captain)
         if captain is None:
-            captain = max(candidates, key=lambda p: (own_captain.get(p, 0.0), basis(p)))
+            def consensus(pid: int) -> float:
+                """Rival captain share of `pid`, zero when too small to matter."""
+                share = own_captain.get(pid, 0.0)
+                return share if share >= CONSENSUS_MIN_SHARE else 0.0
+            captain = max(candidates, key=lambda p: (consensus(p), basis(p)))
     else:
         target_captain = _target_captain(mode)
         pool = [p for p in candidates if p != target_captain] or candidates

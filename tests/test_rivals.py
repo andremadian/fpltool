@@ -120,6 +120,16 @@ def test_captain_defend_prefers_consensus_within_tie():
     assert pick_captain([1, 2, 3], projs, 10, mode, {2: 0.6, 1: 0.1}) == (2, 1)
 
 
+def test_captain_defend_ignores_tiny_consensus():
+    """Defend: a few-percent rival captaincy doesn't beat a higher captain basis inside the tie."""
+    projs = {1: _proj(1, 6.0), 2: _proj(2, 5.6), 3: _proj(3, 5.0)}
+    mode = Mode("defend", 1, 100, _rival(2, 2, 90), -10)
+    assert pick_captain([1, 2, 3], projs, 10, mode, {2: 0.035}) == (1, 2)
+    assert pick_captain([1, 2, 3], projs, 10, mode, {2: 0.124, 1: 0.0}) == (1, 2)
+    # a real share (a quarter of rivals or more) still breaks the tie
+    assert pick_captain([1, 2, 3], projs, 10, mode, {2: 0.3}) == (2, 1)
+
+
 def test_captain_never_low_projection_differential():
     """A differential 1 point worse (outside the 0.5 window) is never captained."""
     projs = {1: _proj(1, 8.0), 2: _proj(2, 7.0)}
