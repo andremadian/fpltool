@@ -152,15 +152,30 @@ def _strip(rows: list[dict]) -> list[dict]:
     return [{k: v for k, v in row.items() if k != "_gain"} for row in rows]
 
 
+def _forced_hit_note(res: ScenarioResult, free: ScenarioResult | None, window: list[int]) -> str | None:
+    """Verdict on a chosen -4/-8 versus the same free transfers with no hit (None if not comparable)."""
+    cost = res.solution.hit_cost
+    if free is None or cost == 0:
+        return None
+    net = _r1(res.solution.raw_total - free.solution.raw_total)
+    span = f"over {len(window)} GWs"
+    if net > 0:
+        return f"Worth it: this −{cost} nets +{net} {span} vs taking no hit."
+    if net < 0:
+        return f"Not worth it: this −{cost} leaves you {-net} points worse off {span} than taking no hit."
+    return f"Break-even: this −{cost} nets the same {span} as taking no hit."
+
+
 def _hit_note(res: ScenarioResult, extras: dict[tuple[int, int], list[dict]],
               by_key: dict[tuple[int, int], ScenarioResult], window: list[int]) -> str | None:
-    """Note on whether the -4 scenario beats this hit-free one; None unless it nets more.
+    """Hit-free card: whether the -4 scenario beats it (None unless it nets more).
+    Hit card: whether this forced hit beats the hit-free plan, either way.
 
     The numbers are scenario-level (the hit scenario may also change the free moves);
     the best extra pair only names the move.
     """
     if res.hits != 0:
-        return None
+        return _forced_hit_note(res, by_key.get((res.ft, 0)), window)
     hit = by_key.get((res.ft, HIT_COST))
     if hit is None or hit.solution.hit_cost != HIT_COST:
         return None

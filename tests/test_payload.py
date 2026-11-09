@@ -76,7 +76,7 @@ def test_hit_note_only_when_hit_pays(players, projs, make_proj):
     payload = _build(players, projs, [free, paid])
     note = payload["scenarios"]["1_0"]["hit_note"]
     assert note is not None and "P7→P12" in note and "net +" in note
-    assert payload["scenarios"]["1_4"]["hit_note"] is None
+    assert payload["scenarios"]["1_4"]["hit_note"] == "Worth it: this −4 nets +2.0 over 5 GWs vs taking no hit."
     worse = ScenarioResult(1, 4, _solution([(6, 11), (7, 12)], 105.0, 4), False, [])
     assert _build(players, projs, [free, worse])["scenarios"]["1_0"]["hit_note"] is None
 
@@ -246,6 +246,18 @@ def test_hit_note_null_unless_hit_scenario_nets_more(players, projs, make_proj):
     assert _build(players, projs, [free, flat])["scenarios"]["1_0"]["hit_note"] is None
     swap = ScenarioResult(1, 4, _solution([(6, 12)], 115.0, 0), False, [])
     assert _build(players, projs, [free, swap])["scenarios"]["1_0"]["hit_note"] is None
+
+
+def test_hit_scenario_note_says_when_hit_loses(players, projs, make_proj):
+    """A forced hit that scores less than the hit-free plan says so on its own card."""
+    _boost(projs, make_proj, 11, 8.0)
+    free = ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])
+    worse = ScenarioResult(1, 4, _solution([(6, 11), (7, 12)], 107.5, 4), False, [])
+    even = ScenarioResult(1, 8, _solution([(6, 11), (7, 12), (8, 13)], 110.0, 8), False, [])
+    scen = _build(players, projs, [free, worse, even])["scenarios"]
+    assert scen["1_4"]["hit_note"] == ("Not worth it: this −4 leaves you 2.5 points worse off "
+                                       "over 5 GWs than taking no hit.")
+    assert scen["1_8"]["hit_note"] == "Break-even: this −8 nets the same over 5 GWs as taking no hit."
 
 
 def test_hit_note_pairs_only_the_extra_moves(players, projs, make_proj):

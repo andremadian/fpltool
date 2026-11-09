@@ -107,6 +107,24 @@ def test_zero_transfers_when_no_gain(players, projs, my_squad, window, make_proj
     assert sol.hit_cost == 0
 
 
+def test_forced_hit_makes_the_extra_transfer(players, projs, my_squad, window, make_proj) -> None:
+    """FT 1 with a -4 chosen: two moves are made even when the second doesn't repay the hit."""
+    projs[23] = make_proj(23, 12.0)  # big gain: the free transfer
+    projs[24] = make_proj(24, 5.3)   # marginal gain: a hit only because the user asked for one
+    sol = optimise(projs, players, my_squad, window, max_transfers=2, free_transfers=1,
+                   min_transfers=2)
+    assert sorted(sol.transfers_in) == [23, 24]
+    assert sol.hit_cost == 4
+
+
+def test_forced_hit_with_no_gain_still_moves(players, projs, my_squad, window) -> None:
+    """Even with nothing worth buying, a forced -4 at FT 1 makes two transfers."""
+    sol = optimise(projs, players, my_squad, window, max_transfers=2, free_transfers=1,
+                   min_transfers=2)
+    assert len(sol.transfers_in) == 2 and len(sol.transfers_out) == 2
+    assert sol.hit_cost == 4
+
+
 def test_gw_decay_prefers_points_sooner(players, projs, my_squad, window, make_proj) -> None:
     """Two buys with equal raw window totals: the one who scores in the target GW wins."""
     late = {g: 0.0 for g in window} | {window[-1]: 30.0}

@@ -128,8 +128,13 @@ def optimise(
     utility: dict[int, float] | None = None,
     bench_weight: float = 0.12,
     buyable: set[int] | None = None,
+    min_transfers: int = 0,
 ) -> Solution:
-    """Solve for the best squad, XIs and captains over `window` (None transfers = unlimited, no hits)."""
+    """Solve for the best squad, XIs and captains over `window` (None transfers = unlimited, no hits).
+
+    `min_transfers` forces at least that many moves, so a chosen -4/-8 always shows the
+    best squad with those extra transfers rather than falling back to the hit-free answer.
+    """
     started = time.monotonic()
     utility = utility or {}
     squad_ids = set(squad.player_ids)
@@ -176,7 +181,7 @@ def optimise(
 
     incoming = {s_col[p]: 1 for p in pool if p not in squad_ids}
     if max_transfers is not None:
-        rows.add(incoming, 0, max_transfers)
+        rows.add(incoming, min_transfers, max_transfers)
         rows.add({**incoming, h_col: -1}, -np.inf, free_transfers)
     upper = np.ones(n_vars)
     upper[h_col] = 0 if max_transfers is None else sum(SQUAD_QUOTA.values())  # no hits on WC/FH

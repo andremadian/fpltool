@@ -424,8 +424,10 @@ def run(sb: Any, now: datetime) -> dict:
     scenarios: list[ScenarioResult] = []
     for ft in FREE_TRANSFER_OPTIONS:
         for hits in HIT_OPTIONS:
+            moves = ft + hits // HIT_COST
             sol, changed = optimise_with_guardrail(
-                projs, players, squad, window, ft + hits // HIT_COST, ft, buyable, weights)
+                projs, players, squad, window, moves, ft, buyable, weights,
+                min_transfers=moves if hits else 0)
             shown = display_captains(sol, projs, window, mode, own_captain)
             chips = evaluate_chips(squad.chips_available, shown, projs, window, freehit, wildcard, players)
             scenarios.append(ScenarioResult(ft, hits, shown, changed, chips))

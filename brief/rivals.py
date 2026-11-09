@@ -127,13 +127,15 @@ def optimise_with_guardrail(
     buyable: set[int] | None,
     weights: dict[int, float],
     near_tie: float = NEAR_TIE_PTS,
+    min_transfers: int = 0,
 ) -> tuple[Solution, bool]:
     """Solve raw and with rival utility; keep the utility answer only if it costs <= near_tie raw points."""
-    raw = optimise(projs, players, squad, window, max_transfers, free_transfers, buyable=buyable)
+    raw = optimise(projs, players, squad, window, max_transfers, free_transfers, buyable=buyable,
+                   min_transfers=min_transfers)
     if all(w == 1.0 for w in weights.values()):
         return raw, False
     util = optimise(projs, players, squad, window, max_transfers, free_transfers,
-                    utility=weights, buyable=buyable)
+                    utility=weights, buyable=buyable, min_transfers=min_transfers)
     if raw.raw_total - util.raw_total > near_tie:
         return raw, False
     return util, set(util.squad) != set(raw.squad)
