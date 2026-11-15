@@ -139,10 +139,19 @@ def test_injured_squad_player_is_priority_sell(faked: None) -> None:
     """A squad player out until December is a priority sell unless he is sold."""
     payload = fpl_brief_engine.run(object(), NOW)
 
-    block = payload["scenarios"]["1_0"]
-    sold = {t["out"]["id"] for t in block["transfers"]}
-    listed = {s["player"]["id"] for s in block["priority_sells"]}
-    assert 8 in sold | listed
+    for block in payload["scenarios"].values():
+        sold = {t["out"]["id"] for t in block["transfers"]}
+        listed = {s["player"]["id"] for s in block["priority_sells"]}
+        assert 8 in sold | listed
+
+
+def test_scenarios_nest(faked: None) -> None:
+    """Each (ft, 0) plan keeps the (ft-1, 0) buys unless its plan_note says why not."""
+    scen = fpl_brief_engine.run(object(), NOW)["scenarios"]
+    for ft in range(2, 6):
+        small = {t["in"]["id"] for t in scen[f"{ft - 1}_0"]["transfers"]}
+        big = {t["in"]["id"] for t in scen[f"{ft}_0"]["transfers"]}
+        assert small <= big or scen[f"{ft}_0"]["plan_note"]
 
 
 def test_season_complete_raises(monkeypatch: pytest.MonkeyPatch) -> None:

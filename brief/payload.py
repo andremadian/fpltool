@@ -4,7 +4,7 @@ The schema is a contract with the TypeScript types (version 1). Every float is r
 to one decimal and the result is plain dicts/lists/str/numbers so `json.dumps` works.
 """
 import logging
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
 from brief.availability import needs_doubt_note
@@ -38,6 +38,8 @@ class ScenarioResult:
     solution: Solution
     mode_changed: bool
     chips: list[ChipAdvice]
+    plan_note: str | None = None
+    sell_costs: dict[int, float | None] = field(default_factory=dict)
 
 
 def _r1(value: float) -> float:

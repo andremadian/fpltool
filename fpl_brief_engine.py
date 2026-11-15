@@ -38,12 +38,12 @@ from brief.chips import evaluate_chips, solve_freehit, solve_wildcard
 from brief.model import Projection, project_all
 from brief.optimise import Solution, optimise
 from brief.payload import ScenarioResult, build_payload
+from brief.plans import solve_plan
 from brief.rivals import (
     Mode,
     Rival,
     captain_share,
     decide_mode,
-    optimise_with_guardrail,
     ownership,
     pick_captain,
     utility_weights,
@@ -421,23 +421,27 @@ def run(sb: Any, now: datetime) -> dict:
                 if "wildcard" in squad.chips_available else None)
     timer.lap("hold+chips")
 
-    scenarios: list[ScenarioResult] = []
-    for ft in FREE_TRANSFER_OPTIONS:
-        for hits in HIT_OPTIONS:
-            moves = ft + hits // HIT_COST
-            sol, changed = optimise_with_guardrail(
-                projs, players, squad, window, moves, ft, buyable, weights,
-                min_transfers=moves if hits else 0)
-            shown = display_captains(sol, projs, window, mode, own_captain)
-            chips = evaluate_chips(squad.chips_available, shown, projs, window, freehit, wildcard, players)
-            scenarios.append(ScenarioResult(ft, hits, shown, changed, chips))
-    timer.lap("scenarios")
-
     priority_sells: dict[int, int] = {}
     for pid in squad.player_ids:
         mults = availability(players[pid], window, gameweeks, today)
         if is_priority_sell(mults):
             priority_sells[pid] = sum(1 for m in mults if m == 0.0)
+
+    # Solve smallest plans first so each bigger plan can build on the one below it:
+    # (ft, hits) nests on (ft, hits - 4), and (ft, 0) on (ft - 1, 0).
+    scenarios: list[ScenarioResult] = []
+    planned: dict[tuple[int, int], Solution] = {}
+    for ft in FREE_TRANSFER_OPTIONS:
+        for hits in HIT_OPTIONS:
+            base = planned.get((ft, hits - HIT_COST)) if hits else planned.get((ft - 1, 0))
+            plan = solve_plan(projs, players, squad, window, ft, hits, buyable, weights,
+                              base, priority_sells)
+            planned[(ft, hits)] = plan.solution
+            shown = display_captains(plan.solution, projs, window, mode, own_captain)
+            chips = evaluate_chips(squad.chips_available, shown, projs, window, freehit, wildcard, players)
+            scenarios.append(ScenarioResult(ft, hits, shown, plan.mode_changed, chips,
+                                            plan.plan_note, plan.sell_costs))
+    timer.lap("scenarios")
 
     payload = build_payload(
         season=season, window=window, generated_at=now, deadline=deadline, mode=mode, rivals=rivals,

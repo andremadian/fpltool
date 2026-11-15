@@ -1,9 +1,10 @@
 """Tests for brief.plans: team-level gain and scenario planning."""
 import pytest
 
+from brief import plans
 from brief.optimise import optimise
 from brief.plans import best_xi_total, team_gain
-from tests.conftest import SQUAD_IDS
+from tests.conftest import SQUAD_IDS, make_solution
 
 
 def test_team_gain_zero_when_incoming_never_starts(players, projs, window, make_proj):
@@ -25,3 +26,105 @@ def test_best_xi_total_matches_optimiser_hold(players, projs, my_squad, window):
     """With no transfers, the scorer agrees with the optimiser's raw_total."""
     hold = optimise(projs, players, my_squad, window, max_transfers=0, free_transfers=0)
     assert best_xi_total(list(SQUAD_IDS), players, projs, window) == pytest.approx(hold.raw_total)
+
+
+# ---- solve_plan: nesting, escape hatch, priority sells -------------------------------------
+
+E = frozenset()
+
+
+def _fake_guardrail(monkeypatch, table: dict) -> list:
+    """Replace the guardrail solve with a lookup on (keep_in, keep_out); None means infeasible."""
+    calls: list = []
+
+    def fake(*args, keep_in=E, keep_out=E, **kwargs):
+        """Return the canned plan for these keep sets."""
+        key = (frozenset(keep_in), frozenset(keep_out))
+        calls.append(key)
+        sol = table[key]
+        if sol is None:
+            raise RuntimeError("infeasible")
+        return sol, False
+
+    monkeypatch.setattr(plans, "optimise_with_guardrail", fake)
+    return calls
+
+
+def _plan(players, projs, my_squad, window, ft=2, hits=0, base=None, sells=None):
+    """solve_plan with neutral weights."""
+    return plans.solve_plan(projs, players, my_squad, window, ft, hits, None, {}, base,
+                            sells or {})
+
+
+def test_nested_plan_keeps_base_moves(monkeypatch, players, projs, my_squad, window):
+    """The 2-FT plan keeps the 1-FT move when the free plan is only slightly better."""
+    base = make_solution([(21, 23)], 105.0)
+    calls = _fake_guardrail(monkeypatch, {
+        (frozenset({23}), frozenset({21})): make_solution([(21, 23), (22, 24)], 110.0),
+        (E, E): make_solution([(21, 24), (22, 25)], 111.0),
+    })
+    res = _plan(players, projs, my_squad, window, base=base)
+    assert sorted(res.solution.transfers_in) == [23, 24] and res.plan_note is None
+    assert (frozenset({23}), frozenset({21})) in calls
+
+
+def test_escape_hatch_when_free_plan_clearly_better(monkeypatch, players, projs, my_squad, window):
+    """A free plan more than 2.0 better replaces the nested one and says so."""
+    base = make_solution([(21, 23)], 105.0)
+    _fake_guardrail(monkeypatch, {
+        (frozenset({23}), frozenset({21})): make_solution([(21, 23), (22, 24)], 110.0),
+        (E, E): make_solution([(21, 24), (22, 25)], 112.5),
+    })
+    res = _plan(players, projs, my_squad, window, base=base)
+    assert sorted(res.solution.transfers_in) == [24, 25]
+    assert res.plan_note == "Changes the smaller plan: P24 + P25 instead of P23, +2.5 over 5 GWs."
+
+
+def test_escape_hatch_threshold_is_strict(monkeypatch, players, projs, my_squad, window):
+    """Exactly 2.0 better is not enough: the nested plan stays."""
+    base = make_solution([(21, 23)], 105.0)
+    _fake_guardrail(monkeypatch, {
+        (frozenset({23}), frozenset({21})): make_solution([(21, 23), (22, 24)], 110.0),
+        (E, E): make_solution([(21, 24), (22, 25)], 112.0),
+    })
+    res = _plan(players, projs, my_squad, window, base=base)
+    assert sorted(res.solution.transfers_in) == [23, 24] and res.plan_note is None
+
+
+def test_empty_base_never_writes_plan_note(monkeypatch, players, projs, my_squad, window):
+    """A base plan that held makes the next plan a plain free solve."""
+    calls = _fake_guardrail(monkeypatch, {(E, E): make_solution([(21, 24)], 108.0)})
+    res = _plan(players, projs, my_squad, window, base=make_solution([], 100.0))
+    assert res.solution.transfers_in == [24] and res.plan_note is None
+    assert calls == [(E, E)]
+
+
+def test_priority_sell_taken_within_tie(monkeypatch, players, projs, my_squad, window):
+    """Selling the injured player costs 1.5 (<= 2.0): sell him."""
+    _fake_guardrail(monkeypatch, {
+        (E, E): make_solution([(21, 23)], 110.0),
+        (E, frozenset({22})): make_solution([(22, 23)], 108.5),
+    })
+    res = _plan(players, projs, my_squad, window, ft=1, sells={22: 2})
+    assert 22 in res.solution.transfers_out and res.sell_costs == {}
+
+
+def test_priority_sell_held_with_cost(monkeypatch, players, projs, my_squad, window):
+    """Selling costs 3.4: keep the plan and record the cost."""
+    _fake_guardrail(monkeypatch, {
+        (E, E): make_solution([(21, 23)], 110.0),
+        (E, frozenset({22})): make_solution([(22, 23)], 106.6),
+    })
+    res = _plan(players, projs, my_squad, window, ft=1, sells={22: 2})
+    assert res.sell_costs == {22: pytest.approx(3.4)} and 22 in res.solution.squad
+
+
+def test_priority_sells_tried_one_at_a_time(monkeypatch, players, projs, my_squad, window):
+    """Two injured, one transfer: the longer-out one is sold, the other can't be."""
+    _fake_guardrail(monkeypatch, {
+        (E, E): make_solution([], 110.0),
+        (E, frozenset({22})): make_solution([(22, 23)], 109.0),
+        (E, frozenset({22, 21})): None,
+    })
+    res = _plan(players, projs, my_squad, window, ft=1, sells={21: 2, 22: 3})
+    assert 22 in res.solution.transfers_out and res.sell_costs == {21: None}
