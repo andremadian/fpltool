@@ -84,8 +84,11 @@ def _plan_note(base: Solution, free: Solution, gain: float, players: dict[int, P
     if not dropped:
         added = set(free.transfers_out) - set(base.transfers_out)
         dropped = set(base.transfers_out) - set(free.transfers_out)
+    span = f"+{gain:.1f} over {len(window)} GWs."
+    if not added:
+        return f"Changes the smaller plan: keeps {_names(dropped, players)}, {span}"
     return (f"Changes the smaller plan: {_names(added, players)} instead of "
-            f"{_names(dropped, players)}, +{gain:.1f} over {len(window)} GWs.")
+            f"{_names(dropped, players)}, {span}")
 
 
 def solve_plan(
@@ -101,6 +104,11 @@ def solve_plan(
         """One guardrail solve with forced ins/outs."""
         return optimise_with_guardrail(projs, players, squad, window, moves, ft, buyable, weights,
                                        min_transfers=min_moves, keep_in=keep_in, keep_out=keep_out)
+
+    def solve_raw(keep_in: frozenset[int], keep_out: frozenset[int]) -> Solution:
+        """The same solve without rival weights (pure raw points)."""
+        return optimise_with_guardrail(projs, players, squad, window, moves, ft, buyable, {},
+                                       min_transfers=min_moves, keep_in=keep_in, keep_out=keep_out)[0]
 
     def with_sells(keep_in: frozenset[int], keep_out: frozenset[int]
                    ) -> tuple[Solution, bool, dict[int, float | None]]:
@@ -128,7 +136,12 @@ def solve_plan(
     note = None
     if base is not None and base.transfers_in:
         free, free_changed, free_costs = with_sells(frozenset(), frozenset())
-        gain = free.raw_total - sol.raw_total
+        drops_base = (set(base.transfers_in) - set(free.transfers_in)
+                      or set(base.transfers_out) - set(free.transfers_out))
+        # Judge un-nesting on raw solves (neutral weights) so points the rival guardrail chose
+        # to give up on either side never count as a gain from dropping the smaller plan.
+        gain = (solve_raw(frozenset(), frozenset()).raw_total
+                - solve_raw(keep_in, keep_out).raw_total) if drops_base else 0.0
         if gain > NEST_TIE_PTS:
             note = _plan_note(base, free, gain, players, window)
             log.info("Scenario %d_%d drops the smaller plan's moves (+%.1f)", ft, hits, gain)

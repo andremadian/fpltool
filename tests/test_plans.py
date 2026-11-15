@@ -128,3 +128,35 @@ def test_priority_sells_tried_one_at_a_time(monkeypatch, players, projs, my_squa
     })
     res = _plan(players, projs, my_squad, window, ft=1, sells={21: 2, 22: 3})
     assert 22 in res.solution.transfers_out and res.sell_costs == {21: None}
+
+
+def _fake_weighted(monkeypatch, steered: dict, raw: dict) -> None:
+    """Guardrail fake that answers differently with rival weights ({}: raw) and without."""
+    def fake(*args, keep_in=E, keep_out=E, **kwargs):
+        """Raw table for neutral weights, steered table otherwise."""
+        table = raw if not args[7] else steered
+        return table[(frozenset(keep_in), frozenset(keep_out))], False
+    monkeypatch.setattr(plans, "optimise_with_guardrail", fake)
+
+
+def test_escape_ignores_rival_steering(monkeypatch, players, projs, my_squad, window):
+    """Steering cost 1.9 on the nested plan; un-nesting is only worth 0.3 raw: stay nested."""
+    nested = (frozenset({23}), frozenset({21}))
+    free = make_solution([(21, 26), (22, 25)], 110.2)
+    _fake_weighted(monkeypatch,
+                   steered={nested: make_solution([(21, 23), (22, 24)], 108.0), (E, E): free},
+                   raw={nested: make_solution([(21, 23), (22, 25)], 109.9), (E, E): free})
+    res = plans.solve_plan(projs, players, my_squad, window, 2, 0, None, {99: 1.1},
+                           make_solution([(21, 23)], 105.0), {})
+    assert sorted(res.solution.transfers_in) == [23, 24] and res.plan_note is None
+
+
+def test_no_escape_when_free_plan_keeps_base_moves(monkeypatch, players, projs, my_squad, window):
+    """A 'free' plan that still contains the base move is not a change of plan: no note."""
+    base = make_solution([(21, 23)], 105.0)
+    _fake_guardrail(monkeypatch, {
+        (frozenset({23}), frozenset({21})): make_solution([(21, 23), (22, 24)], 108.0),
+        (E, E): make_solution([(21, 23), (22, 25)], 110.5),
+    })
+    res = _plan(players, projs, my_squad, window, base=base)
+    assert sorted(res.solution.transfers_in) == [23, 24] and res.plan_note is None
