@@ -59,6 +59,8 @@ export interface Scenario {
   hit_cost: number
   net_gain_window: number
   hit_note: string | null
+  /** Why this plan drops a move from the smaller plan (absent on briefs before Nov 2026). */
+  plan_note?: string | null
   priority_sells: PrioritySell[]
   formation: string
   xi: PlayerSlot[]

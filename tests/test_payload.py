@@ -285,3 +285,18 @@ def test_gain_window_is_team_level(players, projs, make_proj):
     t = _build(players, projs, scen)["scenarios"]["1_0"]["transfers"][0]
     assert t["gain_window"] == 0.0
     assert "projects 15.0 over the next 5 GWs vs 0.0" in t["reason"]
+
+
+def test_plan_note_passed_through(players, projs):
+    """The scenario's plan_note reaches the payload unchanged."""
+    scen = [ScenarioResult(1, 0, make_solution([], 100.0), False, [], plan_note="X")]
+    assert _build(players, projs, scen)["scenarios"]["1_0"]["plan_note"] == "X"
+
+
+def test_priority_sell_hold_reasons(players, projs):
+    """A held priority sell says what selling now would cost, or that no transfer is left."""
+    scen = [ScenarioResult(1, 0, make_solution([], 100.0), False, [], sell_costs={6: 3.44, 7: None})]
+    block = _build(players, projs, scen, sells={6: 4, 7: 3})["scenarios"]["1_0"]
+    sells = {s["player"]["id"]: s["reason"] for s in block["priority_sells"]}
+    assert sells[6] == "Out for 4 of the next 5 GWs · holding: selling him now costs 3.4 over 5 GWs vs this plan"
+    assert sells[7] == "Out for 3 of the next 5 GWs · holding: no transfer left to sell him in this plan"

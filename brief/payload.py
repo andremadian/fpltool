@@ -268,13 +268,19 @@ def _scenario_block(
         if pid not in players:
             log.warning("Priority sell %s is not in the player pool; skipped", pid)
         elif pid not in sol.transfers_out:
-            sells.append({"player": _ref(players[pid]),
-                          "reason": f"Out for {n_out} of the next {len(window)} GWs"})
+            reason = f"Out for {n_out} of the next {len(window)} GWs"
+            if pid in res.sell_costs:
+                cost = res.sell_costs[pid]
+                reason += (" · holding: no transfer left to sell him in this plan" if cost is None
+                           else f" · holding: selling him now costs {_r1(cost)} over {len(window)} GWs "
+                                "vs this plan")
+            sells.append({"player": _ref(players[pid]), "reason": reason})
     return {
         "transfers": _strip(transfers),
         "hit_cost": sol.hit_cost,
         "net_gain_window": _r1(sol.raw_total - hold_total),
         "hit_note": hit_note,
+        "plan_note": res.plan_note,
         "priority_sells": sells,
         "formation": _formation(xi, players),
         "xi": [_slot(players[p], projs, gw) for p in xi],

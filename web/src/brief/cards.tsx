@@ -99,6 +99,7 @@ export function TransfersCard({ scenario }: { scenario: Scenario }) {
           ))}
         </ul>
       )}
+      {scenario.plan_note && <p className="brief-note">{scenario.plan_note}</p>}
       {hit_note && <p className="brief-note">{hit_note}</p>}
       {priority_sells.length > 0 && (
         <ul className="brief-list brief-sells">
