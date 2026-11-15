@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from brief.model import Projection  # noqa: E402
+from brief.optimise import Solution  # noqa: E402
 from brief.squad import MySquad  # noqa: E402
 from brief.types import Player  # noqa: E402
 
@@ -81,3 +82,14 @@ def my_squad(players: dict[int, Player]) -> MySquad:
     """A legal 15-man squad (93.0 at selling value) with 2.0 in the bank."""
     selling = {pid: players[pid].price for pid in SQUAD_IDS}
     return MySquad(list(SQUAD_IDS), selling, BANK, ["wildcard", "freehit", "bboost", "3xc"], 9)
+
+
+def make_solution(swaps: list[tuple[int, int]], raw_total: float, hit_cost: int = 0) -> Solution:
+    """A Solution whose squad is SQUAD_IDS with each (out, in) swap applied; a 3-4-3 XI starts."""
+    squad = [dict(swaps).get(p, p) for p in SQUAD_IDS]
+    start = {1, 6, 7, 8, 18, 19, 20, 21, 31, 32, 33}
+    xi = [p for p in squad if p in start or p in dict(swaps).values()][:11]
+    bench = [p for p in squad if p not in xi]
+    return Solution(squad, {g: list(xi) for g in WINDOW}, {g: 31 for g in WINDOW},
+                    {g: 32 for g in WINDOW}, {g: list(bench) for g in WINDOW},
+                    [o for o, _ in swaps], [i for _, i in swaps], hit_cost, raw_total)

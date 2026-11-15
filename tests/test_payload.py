@@ -5,26 +5,14 @@ from datetime import datetime, timezone
 
 from brief.chips import ChipAdvice
 from brief.model import Projection
-from brief.optimise import Solution
 from brief.payload import ScenarioResult, build_payload, scenario_key
 from brief.rivals import Mode, Rival
 from brief.squad import MySquad
-from tests.conftest import SQUAD_IDS, WINDOW
+from tests.conftest import SQUAD_IDS, WINDOW, make_solution
 
 ME = 100
 NOW = datetime(2026, 10, 31, 12, 0, tzinfo=timezone.utc)
 DEADLINE = datetime(2026, 11, 1, 11, 0, tzinfo=timezone.utc)
-
-
-def _solution(swaps: list[tuple[int, int]], raw_total: float, hit_cost: int = 0) -> Solution:
-    """A Solution whose squad is SQUAD_IDS with each (out, in) swap applied; a 3-4-3 XI starts."""
-    squad = [dict(swaps).get(p, p) for p in SQUAD_IDS]
-    start = {1, 6, 7, 8, 18, 19, 20, 21, 31, 32, 33}
-    xi = [p for p in squad if p in start or p in dict(swaps).values()][:11]
-    bench = [p for p in squad if p not in xi]
-    return Solution(squad, {g: list(xi) for g in WINDOW}, {g: 31 for g in WINDOW},
-                    {g: 32 for g in WINDOW}, {g: list(bench) for g in WINDOW},
-                    [o for o, _ in swaps], [i for _, i in swaps], hit_cost, raw_total)
 
 
 def _pick(pid: int, position: int, captain: bool = False) -> dict:
@@ -54,7 +42,7 @@ def _boost(projs, make_proj, pid: int, pts: float) -> None:
 
 def test_payload_has_15_scenarios(players, projs):
     """5 free-transfer counts x 3 hit levels give 15 keyed scenarios."""
-    scen = [ScenarioResult(ft, h, _solution([], 100.0, h), False, [])
+    scen = [ScenarioResult(ft, h, make_solution([], 100.0, h), False, [])
             for ft in range(1, 6) for h in (0, 4, 8)]
     payload = _build(players, projs, scen)
     assert len(payload["scenarios"]) == 15
@@ -71,20 +59,20 @@ def test_hit_note_only_when_hit_pays(players, projs, make_proj):
     """hit_note appears on hits-0 only, and only when the -4 scenario nets more."""
     _boost(projs, make_proj, 11, 8.0)   # DEF in: 40 window pts vs 4.x for DEF 6
     _boost(projs, make_proj, 12, 8.0)
-    free = ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])
-    paid = ScenarioResult(1, 4, _solution([(6, 11), (7, 12)], 112.0, 4), False, [])
+    free = ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])
+    paid = ScenarioResult(1, 4, make_solution([(6, 11), (7, 12)], 112.0, 4), False, [])
     payload = _build(players, projs, [free, paid])
     note = payload["scenarios"]["1_0"]["hit_note"]
     assert note is not None and "P7→P12" in note and "net +" in note
     assert payload["scenarios"]["1_4"]["hit_note"] == "Worth it: this −4 nets +2.0 over 5 GWs vs taking no hit."
-    worse = ScenarioResult(1, 4, _solution([(6, 11), (7, 12)], 105.0, 4), False, [])
+    worse = ScenarioResult(1, 4, make_solution([(6, 11), (7, 12)], 105.0, 4), False, [])
     assert _build(players, projs, [free, worse])["scenarios"]["1_0"]["hit_note"] is None
 
 
 def test_chase_reason_never_claims_false_differential(players, projs, make_proj):
     """If the chase target owns the incoming player the reason never says 'doesn't own'."""
     _boost(projs, make_proj, 11, 8.0)
-    scen = [ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])]
+    scen = [ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])]
     owns = [_rival(ME, 2), _rival(1, 1, [_pick(11, 1), _pick(31, 2, True)])]
     reason = _build(players, projs, scen, rivals=owns)["scenarios"]["1_0"]["transfers"][0]["reason"]
     assert "doesn't own" not in reason
@@ -99,7 +87,7 @@ def test_doubt_note_on_75_buy(players, projs, make_proj):
     players[11] = replace(players[11], status="d", chance=75, news="Knock")
     players[6] = replace(players[6], status="i", chance=0, news="Hamstring")
     _boost(projs, make_proj, 11, 8.0)
-    scen = [ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])]
+    scen = [ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])]
     payload = _build(players, projs, scen)
     reason = payload["scenarios"]["1_0"]["transfers"][0]["reason"]
     assert "75% doubtful" in reason and "P6: Hamstring" in reason
@@ -112,7 +100,7 @@ def test_defend_suffixes_and_rival_rows(players, projs, make_proj):
     rivals = [_rival(ME, 1), _rival(2, 3, None),
               _rival(1, 2, [_pick(11, 1), _pick(31, 2, True)])]
     mode = Mode("defend", 1, 99, rivals[2], 1)
-    scen = [ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])]
+    scen = [ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])]
     payload = _build(players, projs, scen, mode=mode, rivals=rivals, sells={7: 4})
     s = payload["scenarios"]["1_0"]
     assert s["transfers"][0]["reason"].endswith("owned by 1 of 1 rival")
@@ -131,7 +119,7 @@ def test_defend_shield_captain_reason(players, projs, make_proj):
     _boost(projs, make_proj, 11, 6.6)
     rivals = [_rival(ME, 1), _rival(1, 2, [_pick(11, 1), _pick(31, 2, True)])]
     mode = Mode("defend", 1, 99, rivals[1], 1)
-    scen = [ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])]
+    scen = [ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])]
     reason = _build(players, projs, scen, mode=mode, rivals=rivals)["scenarios"]["1_0"]["captain"]["reason"]
     assert reason.endswith("shield pick: 1.0 of 1 rival expected to captain him (N1 100%), so a haul can't eat your lead")
 
@@ -139,7 +127,7 @@ def test_defend_shield_captain_reason(players, projs, make_proj):
 def test_payload_json_serialisable(players, projs):
     """The payload round-trips through json.dumps, including a null-target mode."""
     chip = ChipAdvice("3xc", 5.04, 12, 9.26, False, "hold")
-    scen = [ScenarioResult(ft, 0, _solution([], 100.0), True, [chip]) for ft in range(1, 6)]
+    scen = [ScenarioResult(ft, 0, make_solution([], 100.0), True, [chip]) for ft in range(1, 6)]
     rivals = [_rival(ME, 1)]
     payload = _build(players, projs, scen, mode=Mode("defend", 1, 99, None, 0), rivals=rivals)
     assert payload["mode"]["target"] is None
@@ -165,7 +153,7 @@ def _split(pid: int, pts: float, basis: float) -> Projection:
 
 def _captain(players, projs) -> dict:
     """The 1_0 captain block of a hold scenario (captain P31, vice P32)."""
-    top = ScenarioResult(1, 0, _solution([], 100.0), False, [])
+    top = ScenarioResult(1, 0, make_solution([], 100.0), False, [])
     return _build(players, projs, [top])["scenarios"]["1_0"]["captain"]
 
 
@@ -206,7 +194,7 @@ def test_captain_reason_far_below_top_basis(players, projs):
 def test_captain_options_sorted_by_basis(players, projs):
     """captain_options: the top 5 XI players by captain basis, each with its basis; vice has basis."""
     projs[18] = _split(18, 3.0, 9.0)
-    top = ScenarioResult(1, 0, _solution([], 100.0), False, [])
+    top = ScenarioResult(1, 0, make_solution([], 100.0), False, [])
     s = _build(players, projs, [top])["scenarios"]["1_0"]
     opts = s["captain_options"]
     assert len(opts) == 5
@@ -217,7 +205,7 @@ def test_captain_options_sorted_by_basis(players, projs):
 
 def test_chase_captain_suffix(players, projs):
     """The chase suffix appears only when the target is not captaining my captain."""
-    scen = [ScenarioResult(1, 0, _solution([], 100.0), False, [])]
+    scen = [ScenarioResult(1, 0, make_solution([], 100.0), False, [])]
     other = [_rival(ME, 2), _rival(1, 1, [_pick(32, 1, True)])]
     reason = _build(players, projs, scen, rivals=other)["scenarios"]["1_0"]["captain"]["reason"]
     assert reason.endswith("N1 isn't captaining him")
@@ -231,8 +219,8 @@ def test_hit_note_net_is_scenario_level(players, projs, make_proj):
     _boost(projs, make_proj, 11, 8.0)
     _boost(projs, make_proj, 12, 9.0)
     _boost(projs, make_proj, 13, 6.0)
-    free = ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])
-    paid = ScenarioResult(1, 4, _solution([(6, 12), (7, 13)], 113.2, 4), False, [])
+    free = ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])
+    paid = ScenarioResult(1, 4, make_solution([(6, 12), (7, 13)], 113.2, 4), False, [])
     note = _build(players, projs, [free, paid])["scenarios"]["1_0"]["hit_note"]
     assert note == "A -4 for P7→P12 gains +7.2 over 5 GWs, net +3.2."
 
@@ -241,19 +229,19 @@ def test_hit_note_null_unless_hit_scenario_nets_more(players, projs, make_proj):
     """No note when the -4 scenario nets nothing (even rounded) or paid no hit at all."""
     _boost(projs, make_proj, 11, 8.0)
     _boost(projs, make_proj, 12, 9.0)
-    free = ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])
-    flat = ScenarioResult(1, 4, _solution([(6, 11), (7, 12)], 110.04, 4), False, [])
+    free = ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])
+    flat = ScenarioResult(1, 4, make_solution([(6, 11), (7, 12)], 110.04, 4), False, [])
     assert _build(players, projs, [free, flat])["scenarios"]["1_0"]["hit_note"] is None
-    swap = ScenarioResult(1, 4, _solution([(6, 12)], 115.0, 0), False, [])
+    swap = ScenarioResult(1, 4, make_solution([(6, 12)], 115.0, 0), False, [])
     assert _build(players, projs, [free, swap])["scenarios"]["1_0"]["hit_note"] is None
 
 
 def test_hit_scenario_note_says_when_hit_loses(players, projs, make_proj):
     """A forced hit that scores less than the hit-free plan says so on its own card."""
     _boost(projs, make_proj, 11, 8.0)
-    free = ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])
-    worse = ScenarioResult(1, 4, _solution([(6, 11), (7, 12)], 107.5, 4), False, [])
-    even = ScenarioResult(1, 8, _solution([(6, 11), (7, 12), (8, 13)], 110.0, 8), False, [])
+    free = ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])
+    worse = ScenarioResult(1, 4, make_solution([(6, 11), (7, 12)], 107.5, 4), False, [])
+    even = ScenarioResult(1, 8, make_solution([(6, 11), (7, 12), (8, 13)], 110.0, 8), False, [])
     scen = _build(players, projs, [free, worse, even])["scenarios"]
     assert scen["1_4"]["hit_note"] == ("Not worth it: this −4 leaves you 2.5 points worse off "
                                        "over 5 GWs than taking no hit.")
@@ -264,16 +252,16 @@ def test_hit_note_pairs_only_the_extra_moves(players, projs, make_proj):
     """Extras are the set difference of outs/ins; re-zipping all pairs would mis-pair them."""
     _boost(projs, make_proj, 12, 4.5)
     _boost(projs, make_proj, 13, 10.0)
-    free = ScenarioResult(1, 0, _solution([(6, 12)], 110.0), False, [])
-    paid = ScenarioResult(1, 4, _solution([(6, 12), (7, 13)], 130.0, 4), False, [])
+    free = ScenarioResult(1, 0, make_solution([(6, 12)], 110.0), False, [])
+    paid = ScenarioResult(1, 4, make_solution([(6, 12), (7, 13)], 130.0, 4), False, [])
     note = _build(players, projs, [free, paid])["scenarios"]["1_0"]["hit_note"]
     assert note is not None and "P7→P13" in note and "over 5 GWs" in note
 
 
 def test_priority_sells_skip_sold_and_unknown(players, projs):
     """A player the scenario already sells, or one missing from the pool, is not listed."""
-    scen = [ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, []),
-            ScenarioResult(2, 0, _solution([], 100.0), False, [])]
+    scen = [ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, []),
+            ScenarioResult(2, 0, make_solution([], 100.0), False, [])]
     payload = _build(players, projs, scen, sells={6: 4, 7: 3, 999: 2})
     assert [s["player"]["id"] for s in payload["scenarios"]["1_0"]["priority_sells"]] == [7]
     assert [s["player"]["id"] for s in payload["scenarios"]["2_0"]["priority_sells"]] == [6, 7]
@@ -284,6 +272,16 @@ def test_rival_plural_agreement(players, projs, make_proj):
     _boost(projs, make_proj, 11, 8.0)
     rivals = [_rival(ME, 1), _rival(1, 2, [_pick(11, 1)]), _rival(2, 3, [_pick(11, 1)]),
               _rival(3, 4, [_pick(31, 1)])]
-    scen = [ScenarioResult(1, 0, _solution([(6, 11)], 110.0), False, [])]
+    scen = [ScenarioResult(1, 0, make_solution([(6, 11)], 110.0), False, [])]
     payload = _build(players, projs, scen, mode=Mode("defend", 1, 99, rivals[1], 1), rivals=rivals)
     assert payload["scenarios"]["1_0"]["transfers"][0]["reason"].endswith("owned by 2 of 3 rivals")
+
+
+def test_gain_window_is_team_level(players, projs, make_proj):
+    """An injured bench mid swapped for a 3-pt mid adds nothing to the team: gain 0, not +15."""
+    _boost(projs, make_proj, 22, 0.0)
+    _boost(projs, make_proj, 23, 3.0)
+    scen = [ScenarioResult(1, 0, make_solution([(22, 23)], 110.0), False, [])]
+    t = _build(players, projs, scen)["scenarios"]["1_0"]["transfers"][0]
+    assert t["gain_window"] == 0.0
+    assert "projects 15.0 over the next 5 GWs vs 0.0" in t["reason"]

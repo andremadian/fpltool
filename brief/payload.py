@@ -11,6 +11,7 @@ from brief.availability import needs_doubt_note
 from brief.chips import ChipAdvice
 from brief.model import Projection
 from brief.optimise import Solution
+from brief.plans import team_gain
 from brief.rivals import CAPTAIN_NEAR_TIE, CAPTAIN_SHIELD_PTS, Mode, Rival, captain_odds, rival_projection
 from brief.squad import MySquad
 from brief.types import Player
@@ -129,9 +130,12 @@ def _transfer_reason(
 
 def _pair_transfers(
     out_ids: list[int], in_ids: list[int], players: dict[int, Player], window: list[int],
-    projs: dict[int, Projection], mode: Mode, n: int, owners: dict[int, int],
+    projs: dict[int, Projection], mode: Mode, n: int, owners: dict[int, int], squad: list[int],
 ) -> list[dict]:
-    """Pair outs with ins inside each position (best in vs worst out), ordered by gain."""
+    """Pair outs with ins inside each position (best in vs worst out), ordered by team-level gain.
+
+    `squad` is the plan's final squad; each pair's gain is what that move adds to it.
+    """
     rows: list[dict] = []
     for pos in ("GKP", "DEF", "MID", "FWD"):
         outs = sorted((players[p] for p in out_ids if players[p].pos == pos),
@@ -139,7 +143,7 @@ def _pair_transfers(
         ins = sorted((players[p] for p in in_ids if players[p].pos == pos),
                      key=lambda p: -_window_pts(projs, p.id, window))
         for p_out, p_in in zip(outs, ins):
-            gain = _window_pts(projs, p_in.id, window) - _window_pts(projs, p_out.id, window)
+            gain = team_gain(squad, p_out.id, p_in.id, players, projs, window)
             rows.append({"out": _ref(p_out), "in": _ref(p_in), "gain_window": _r1(gain),
                          "reason": _transfer_reason(p_in, p_out, window, projs, mode, n, owners),
                          "_gain": gain})
@@ -332,7 +336,7 @@ def build_payload(
     gw = window[0]
     n, owners, captains = _rival_counts(rivals, my_entry)
     paired = {(s.ft, s.hits): _pair_transfers(s.solution.transfers_out, s.solution.transfers_in,
-                                              players, window, projs, mode, n, owners)
+                                              players, window, projs, mode, n, owners, s.solution.squad)
               for s in scenarios}
     by_key = {(s.ft, s.hits): s for s in scenarios}
     extras: dict[tuple[int, int], list[dict]] = {}
@@ -343,7 +347,7 @@ def build_payload(
         extra_out = [p for p in hit.solution.transfers_out if p not in s.solution.transfers_out]
         extra_in = [p for p in hit.solution.transfers_in if p not in s.solution.transfers_in]
         extras[(s.ft, s.hits)] = _pair_transfers(extra_out, extra_in, players, window, projs,
-                                                 mode, n, owners)
+                                                 mode, n, owners, hit.solution.squad)
     blocks = {}
     for res in scenarios:
         blocks[scenario_key(res.ft, res.hits)] = _scenario_block(
