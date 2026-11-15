@@ -129,16 +129,19 @@ def optimise(
     bench_weight: float = 0.12,
     buyable: set[int] | None = None,
     min_transfers: int = 0,
+    keep_in: frozenset[int] = frozenset(),
+    keep_out: frozenset[int] = frozenset(),
 ) -> Solution:
     """Solve for the best squad, XIs and captains over `window` (None transfers = unlimited, no hits).
 
     `min_transfers` forces at least that many moves, so a chosen -4/-8 always shows the
     best squad with those extra transfers rather than falling back to the hit-free answer.
+    `keep_in` / `keep_out` force players into / out of the squad (infeasible -> RuntimeError).
     """
     started = time.monotonic()
     utility = utility or {}
     squad_ids = set(squad.player_ids)
-    pool = _build_pool(projs, players, squad_ids, window, buyable)
+    pool = sorted(set(_build_pool(projs, players, squad_ids, window, buyable)) | set(keep_in))
     n, n_gw = len(pool), len(window)
     s_col = {p: i for i, p in enumerate(pool)}
     x_col = {(p, g): n + gi * n + i for gi, g in enumerate(window) for i, p in enumerate(pool)}
@@ -184,12 +187,18 @@ def optimise(
         rows.add(incoming, min_transfers, max_transfers)
         rows.add({**incoming, h_col: -1}, -np.inf, free_transfers)
     upper = np.ones(n_vars)
+    lower = np.zeros(n_vars)
+    for p in keep_in:
+        lower[s_col[p]] = 1
+    for p in keep_out:
+        if p in s_col:
+            upper[s_col[p]] = 0
     upper[h_col] = 0 if max_transfers is None else sum(SQUAD_QUOTA.values())  # no hits on WC/FH
     result = milp(
         cost,
         constraints=rows.constraint(n_vars),
         integrality=np.ones(n_vars),
-        bounds=Bounds(np.zeros(n_vars), upper),
+        bounds=Bounds(lower, upper),
         options={"mip_rel_gap": 0},
     )
     if result.status != 0 or result.x is None:

@@ -224,3 +224,10 @@ def test_rival_without_picks_skipped():
     r = _rival(2, 2, 90, None)
     assert rival_projection(r, {}, 10) is None
     assert ownership([_rival(3, 3, 80, [_pick(5, 1)]), r], 1) == {5: 1.0}
+
+
+def test_guardrail_passes_keep_sets(players, projs, my_squad):
+    """keep_out reaches both guardrail solves: the forced sale happens with non-neutral weights."""
+    sol, _ = optimise_with_guardrail(projs, players, my_squad, WINDOW, 1, 1, None, {12: 1.05},
+                                     keep_out=frozenset({33}))
+    assert 33 not in sol.squad

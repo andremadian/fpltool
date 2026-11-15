@@ -2,6 +2,8 @@
 from collections import Counter
 from dataclasses import replace
 
+import pytest
+
 from brief.optimise import Solution, optimise
 
 XI_RANGES = {"GKP": (1, 1), "DEF": (3, 5), "MID": (2, 5), "FWD": (1, 3)}
@@ -133,3 +135,26 @@ def test_gw_decay_prefers_points_sooner(players, projs, my_squad, window, make_p
     projs[24] = make_proj(24, soon)  # unowned MID
     sol = optimise(projs, players, my_squad, window, max_transfers=1, free_transfers=1)
     assert sol.transfers_in == [24]
+
+
+def test_keep_in_forces_a_buy(players, projs, my_squad, window, make_proj) -> None:
+    """keep_in buys a player the free solve would not."""
+    projs[23] = make_proj(23, 12.0)
+    sol = optimise(projs, players, my_squad, window, max_transfers=1, free_transfers=1,
+                   keep_in=frozenset({24}))
+    _assert_legal(sol, players, window)
+    assert sol.transfers_in == [24]
+
+
+def test_keep_out_forces_a_sale(players, projs, my_squad, window) -> None:
+    """keep_out sells a squad player even with nothing better to buy."""
+    sol = optimise(projs, players, my_squad, window, max_transfers=1, free_transfers=1,
+                   keep_out=frozenset({33}))
+    assert 33 not in sol.squad and sol.transfers_out == [33]
+
+
+def test_keep_out_beyond_allowance_is_infeasible(players, projs, my_squad, window) -> None:
+    """Forcing two sales with one move allowed raises RuntimeError."""
+    with pytest.raises(RuntimeError):
+        optimise(projs, players, my_squad, window, max_transfers=1, free_transfers=1,
+                 keep_out=frozenset({32, 33}))
