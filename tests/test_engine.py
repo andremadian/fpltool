@@ -302,10 +302,16 @@ class _FakeSb:
         self.inserts.append((self._table, row))
         return self
 
+    def upsert(self, rows: list[dict], on_conflict: str) -> "_FakeSb":
+        """Record an upsert batch as one entry."""
+        self.inserts.append((self._table, {"rows": rows, "on_conflict": on_conflict}))
+        return self
+
     def execute(self) -> None:
         """No-op."""
 
 
+MINI_ROWS = [{"player_id": 1}, {"player_id": 2}]
 MINI_PAYLOAD = {"season": "2026/27", "gw": TARGET, "window": [10], "scenarios": {}, "rivals": [],
                 "mode": {"kind": "defend", "my_rank": 1, "my_total": 500, "gap": -5, "target": None}}
 
@@ -328,7 +334,7 @@ def test_main_failure_logs_failed_and_pings_fail(main_env, monkeypatch: pytest.M
     def boom(sb: object, now: datetime) -> dict:
         """Fail like a network error would."""
         raise RuntimeError("FPL down")
-    monkeypatch.setattr(fpl_brief_engine, "run", boom)
+    monkeypatch.setattr(fpl_brief_engine, "compute", boom)
     monkeypatch.setattr("sys.argv", ["fpl_brief_engine.py"])
 
     with pytest.raises(SystemExit) as exit_info:
@@ -341,23 +347,24 @@ def test_main_failure_logs_failed_and_pings_fail(main_env, monkeypatch: pytest.M
 
 
 def test_main_success_inserts_brief(main_env, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A normal run inserts the brief, logs success with rows_written=1 and pings OK."""
+    """A normal run inserts the brief, upserts projections, logs success and pings OK."""
     sb, pings = main_env
-    monkeypatch.setattr(fpl_brief_engine, "run", lambda sb, now: MINI_PAYLOAD)
+    monkeypatch.setattr(fpl_brief_engine, "compute", lambda sb, now: (MINI_PAYLOAD, MINI_ROWS))
     monkeypatch.setattr("sys.argv", ["fpl_brief_engine.py"])
 
     fpl_brief_engine.main()
 
-    assert [t for t, _ in sb.inserts] == ["weekly_brief", "pipeline_runs"]
+    assert [t for t, _ in sb.inserts] == ["weekly_brief", "player_projections", "pipeline_runs"]
     assert sb.inserts[0][1]["mode"] == "defend"
-    assert sb.inserts[1][1]["status"] == "success" and sb.inserts[1][1]["rows_written"] == 1
+    assert sb.inserts[1][1]["rows"] == MINI_ROWS
+    assert sb.inserts[2][1]["status"] == "success" and sb.inserts[2][1]["rows_written"] == 3
     assert pings == [True]
 
 
 def test_main_dry_run_writes_nothing(main_env, monkeypatch: pytest.MonkeyPatch) -> None:
     """--dry-run writes the JSON file only: no insert, no pipeline_runs, no ping."""
     sb, pings = main_env
-    monkeypatch.setattr(fpl_brief_engine, "run", lambda sb, now: MINI_PAYLOAD)
+    monkeypatch.setattr(fpl_brief_engine, "compute", lambda sb, now: (MINI_PAYLOAD, MINI_ROWS))
     monkeypatch.setattr("sys.argv", ["fpl_brief_engine.py", "--dry-run"])
 
     fpl_brief_engine.main()
@@ -372,7 +379,7 @@ def test_main_preseason_is_ok_skip(main_env, monkeypatch: pytest.MonkeyPatch) ->
     def early(sb: object, now: datetime) -> dict:
         """Signal pre-season."""
         raise fpl_brief_engine.PreSeason("2026/27", "before the GW1 deadline")
-    monkeypatch.setattr(fpl_brief_engine, "run", early)
+    monkeypatch.setattr(fpl_brief_engine, "compute", early)
     monkeypatch.setattr("sys.argv", ["fpl_brief_engine.py"])
 
     fpl_brief_engine.main()
@@ -401,3 +408,11 @@ def test_build_rivals_captain_odds_from_history(monkeypatch: pytest.MonkeyPatch)
     assert max(odds, key=odds.get) == 23 and odds[23] > odds[24] > odds[3]
     assert abs(sum(odds.values()) - 1.0) < 1e-9
     assert by_id[MY_ENTRY].captain_probs == {}
+
+
+def test_compute_returns_projection_rows(faked: None) -> None:
+    """compute() also returns one projection row per player per window GW, for the target GW."""
+    payload, rows = fpl_brief_engine.compute(object(), NOW)
+    assert payload["gw"] == TARGET
+    assert rows and all(r["made_for_gw"] == TARGET for r in rows)
+    assert {r["gw"] for r in rows} == {10, 11, 12}

@@ -12,7 +12,7 @@ missing row/ping always means "the run never happened".
 `--dry-run` computes the payload, logs a summary and writes the JSON to
 ~/Library/Logs/fplsniper/brief-dryrun.json without touching the database.
 
-Writes only `weekly_brief`; the ops helpers below are deliberately duplicated
+Writes `weekly_brief` and `player_projections`; the ops helpers below are deliberately duplicated
 from fpl_user_engine.py, same as the other engines.
 """
 
@@ -39,6 +39,7 @@ from brief.model import Projection, project_all
 from brief.optimise import Solution, optimise
 from brief.payload import ScenarioResult, build_payload
 from brief.plans import solve_plan
+from brief.projections import projection_rows, write_projections
 from brief.rivals import (
     Mode,
     Rival,
@@ -81,6 +82,7 @@ MISSING_SCHEMA_SQLSTATES = frozenset({"42703", "42P01"})
 
 # (table, column, migration that provides it) — checked at startup.
 SCHEMA_CHECKS = [
+    ("player_projections", "made_for_gw", "0015_player_projections.sql"),
     ("weekly_brief", "payload", "0014_weekly_brief.sql"),
     ("players_master", "last_seen_season", "0013_players_master_season_stamp.sql"),
     ("pipeline_runs", "engine", "0007_player_daily_and_pipeline_runs.sql"),
@@ -352,7 +354,12 @@ class _Timer:
 
 
 def run(sb: Any, now: datetime) -> dict:
-    """Compute this week's brief payload (raises SeasonComplete in the off-season)."""
+    """This week's brief payload only (see `compute`)."""
+    return compute(sb, now)[0]
+
+
+def compute(sb: Any, now: datetime) -> tuple[dict, list[dict]]:
+    """This week's brief payload and every player's projection rows (raises SeasonComplete off-season)."""
     timer = _Timer()
     bootstrap = fpl_api.fetch_bootstrap()
     season = determine_season(bootstrap)
@@ -451,7 +458,7 @@ def run(sb: Any, now: datetime) -> dict:
     timer.lap("payload")
     logger.info("Brief computed in %.1fs (%s)", timer.total(),
                 ", ".join(f"{name} {secs:.1f}s" for name, secs in timer.phases))
-    return payload
+    return payload, projection_rows(projs, season, target, window, now)
 
 
 def _names(slots: list[dict]) -> str:
@@ -497,10 +504,11 @@ def main() -> None:
     gw: int | None = None
     try:
         wait_for_supabase(supabase)
-        checks = [c for c in SCHEMA_CHECKS if not (dry_run and c[0] == "weekly_brief")]
+        writes = ("weekly_brief", "player_projections")
+        checks = [c for c in SCHEMA_CHECKS if not (dry_run and c[0] in writes)]
         assert_schema(supabase, checks)
 
-        payload = run(supabase, datetime.now(timezone.utc))
+        payload, projections = compute(supabase, datetime.now(timezone.utc))
         season, gw = payload["season"], payload["gw"]
         mode = payload["mode"]
         target = mode["target"]["player_name"] if mode["target"] else "none"
@@ -513,7 +521,7 @@ def main() -> None:
             supabase.table("weekly_brief").insert({
                 "season": season, "gw": gw, "mode": mode["kind"], "payload": payload,
             }).execute()
-            rows_written = 1
+            rows_written = 1 + write_projections(supabase, projections)
         try:
             log_summary(payload)
         except Exception as exc:  # cosmetic only: never fail a computed brief over a log line
