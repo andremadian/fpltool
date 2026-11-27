@@ -199,15 +199,25 @@ def _brief_plan(brief: dict, key: str, positions: dict[int, str], minutes: dict[
 
 
 def build_review(*, gw: int, final: bool, brief: dict | None, live: dict[int, tuple[int, int]],
-                 players: dict[int, Player], me: EntryGw, rivals: list[EntryGw]) -> dict:
-    """The payload `review` block: me vs the brief's plan and vs each rival, on actual points."""
+                 players: dict[int, Player], me: EntryGw, rivals: list[EntryGw],
+                 apply_subs: bool | None = None) -> dict:
+    """The payload `review` block: me vs the brief's plan and vs each rival, on actual points.
+
+    `final` sets the label (FPL finished + data_checked); `apply_subs` (default: `final`) turns on
+    autosubs and the vice rule, which FPL applies once the GW is finished, before data_checked.
+    """
+    subs = final if apply_subs is None else apply_subs
     points = {pid: pts for pid, (pts, _) in live.items()}
     minutes = {pid: mins for pid, (_, mins) in live.items()}
     positions = {pid: p.pos for pid, p in players.items()}
     names = {pid: p.name for pid, p in players.items()}
     my_points, my_hits = _net(me, gw)
     my_chip = _chip(me, gw)
-    my_mults = _mults(me, gw, positions, minutes, final)
+    my_mults = _mults(me, gw, positions, minutes, subs)
+    replica = score(my_mults, points) - my_hits
+    if final and replica != my_points:
+        log.warning("GW%d review: replicated score %d differs from FPL's %d — check the autosub "
+                    "rules", gw, replica, my_points)
     captain = next(p["element"] for p in me.picks["picks"] if p.get("is_captain"))
 
     note = None
@@ -216,7 +226,7 @@ def build_review(*, gw: int, final: bool, brief: dict | None, live: dict[int, tu
         note = f"No brief before the GW{gw} deadline"
     else:
         key = scenario_key_for(free_transfers_for(me.history, gw), my_hits)
-        plan = _brief_plan(brief, key, positions, minutes, points, final, players)
+        plan = _brief_plan(brief, key, positions, minutes, points, subs, players)
         if plan is not None:
             counted = [pid for pid, m in my_mults.items() if m >= 1]
             best = max(counted, key=lambda pid: (points.get(pid, 0), -pid))
@@ -238,7 +248,7 @@ def build_review(*, gw: int, final: bool, brief: dict | None, live: dict[int, tu
             log.info("No GW%d picks for rival %s; left out of the review", gw, rival.entry_id)
             continue
         their_points, their_hits = _net(rival, gw)
-        their_mults = _mults(rival, gw, positions, minutes, final)
+        their_mults = _mults(rival, gw, positions, minutes, subs)
         their_cap = next(p["element"] for p in rival.picks["picks"] if p.get("is_captain"))
         for_me, for_them = top_swings(contributions(my_mults, their_mults, points, names))
         rows.append({

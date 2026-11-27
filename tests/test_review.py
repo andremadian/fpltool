@@ -245,3 +245,27 @@ def test_review_skips_rival_without_picks():
 def test_review_status_live_vs_final():
     """final -> 'final', else 'live'."""
     assert _review()["status"] == "final" and _review(final=False)["status"] == "live"
+
+
+def test_review_subs_apply_once_finished_even_before_data_checked():
+    """Finished but not data-checked: labelled live, yet autosubs already apply to the brief."""
+    live = LIVE | {3: (0, 0)}  # a brief starter (DEF 3) blanked; bench DEF 6 comes on
+    subbed = _review(final=False, apply_subs=True, live=live)
+    raw = _review(final=False, apply_subs=False, live=live)
+    assert subbed["status"] == "live"
+    assert subbed["vs_brief"]["brief_points"] == raw["vs_brief"]["brief_points"] + 2
+
+
+def test_review_warns_when_my_score_disagrees_with_fpl(caplog):
+    """Final GW: if my replicated score differs from FPL's history points, log a warning."""
+    me = _entry(1, 1, ORDER, 13, 45)  # replica scores 39
+    with caplog.at_level("WARNING"):
+        _review(me=me)
+    assert "differs from FPL" in caplog.text
+
+
+def test_review_no_warning_when_scores_match(caplog):
+    """The canned world scores 39 both ways: no warning."""
+    with caplog.at_level("WARNING"):
+        _review()
+    assert "differs from FPL" not in caplog.text

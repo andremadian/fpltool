@@ -476,7 +476,8 @@ def _review(
         return None
     try:
         event = next(e for e in bootstrap["events"] if e["id"] == gw)
-        final = bool(event.get("finished")) and bool(event.get("data_checked"))
+        finished = bool(event.get("finished"))
+        final = finished and bool(event.get("data_checked"))
         deadline = next(g.deadline for g in gameweeks if g.gw == gw)
         live = fpl_api.fetch_live(gw)
         brief = data.load_brief_before(sb, season, gw, deadline)
@@ -495,7 +496,7 @@ def _review(
             except Exception as exc:  # one rival's API failure shouldn't drop the whole review
                 logger.warning("GW%d review: skipping rival %s (%s)", gw, r.entry_id, exc)
         return build_review(gw=gw, final=final, brief=brief, live=live, players=players,
-                            me=my_gw, rivals=others)
+                            me=my_gw, rivals=others, apply_subs=finished)
     except Exception as exc:  # the review must never stop the brief being written
         logger.warning("GW%d review not built: %s", gw, exc)
         return None
