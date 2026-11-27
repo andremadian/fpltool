@@ -92,3 +92,26 @@ def effective_multipliers(picks: list[dict], bench_boost: bool, positions: dict[
 def score(mults: dict[int, int], points: dict[int, int]) -> int:
     """Total points for a set of multipliers."""
     return sum(m * points.get(pid, 0) for pid, m in mults.items())
+
+
+def contributions(mine: dict[int, int], theirs: dict[int, int], points: dict[int, int],
+                  names: dict[int, str]) -> list[dict]:
+    """Per player, what he swung between me and a rival: a base entry and a separate captain entry."""
+    out = []
+    for pid in sorted(set(mine) | set(theirs)):
+        m, t, pts = mine.get(pid, 0), theirs.get(pid, 0), points.get(pid, 0)
+        base = (min(m, 1) - min(t, 1)) * pts
+        armband = (max(m - 1, 0) - max(t - 1, 0)) * pts
+        name = names.get(pid, str(pid))
+        if base:
+            out.append({"id": pid, "name": name, "points": base, "captain": False})
+        if armband:
+            out.append({"id": pid, "name": name, "points": armband, "captain": True})
+    return out
+
+
+def top_swings(contribs: list[dict], n: int = 2) -> tuple[list[dict], list[dict]]:
+    """The n biggest swings my way and the n biggest his way."""
+    for_me = sorted((c for c in contribs if c["points"] > 0), key=lambda c: -c["points"])[:n]
+    for_them = sorted((c for c in contribs if c["points"] < 0), key=lambda c: c["points"])[:n]
+    return for_me, for_them

@@ -1,5 +1,12 @@
 """Tests for brief.review: free transfers, FPL-style scoring, rival swings, review assembly."""
-from brief.review import effective_multipliers, free_transfers_for, scenario_key_for, score
+from brief.review import (
+    contributions,
+    effective_multipliers,
+    free_transfers_for,
+    scenario_key_for,
+    score,
+    top_swings,
+)
 
 REAL_HISTORY = {"current": [{"event": g, "event_transfers": t} for g, t in
                             zip(range(1, 11), [0, 0, 1, 2, 1, 0, 0, 2, 1, 1])],
@@ -99,3 +106,40 @@ def test_live_skips_autosubs():
     """While the GW is live, nobody is subbed on or handed the armband."""
     m = effective_multipliers(_picks(), False, POS, _mins(p3=0, p13=0), apply_subs=False)
     assert m[3] == 1 and m[6] == 0 and m[13] == 2
+
+
+NAMES = {pid: f"P{pid}" for pid in range(1, 40)}
+
+
+def test_contributions_split_captaincy():
+    """Both own 7, he captains him (9 pts): only a -9 captain entry, no base entry."""
+    out = contributions({7: 1}, {7: 2}, {7: 9}, NAMES)
+    assert out == [{"id": 7, "name": "P7", "points": -9, "captain": True}]
+
+
+def test_contributions_differential():
+    """I own 5 (16 pts), he doesn't: +16 base."""
+    assert contributions({5: 1}, {}, {5: 16}, NAMES) == [
+        {"id": 5, "name": "P5", "points": 16, "captain": False}]
+
+
+def test_contributions_respect_triple_captain_and_bench_boost():
+    """His 3x on 9 (2 pts) vs my 1x: captain entry -4. His bench-boosted 6 (6 pts): base -6."""
+    out = contributions({9: 1, 6: 0}, {9: 3, 6: 1}, {9: 2, 6: 6}, NAMES)
+    assert {"id": 9, "name": "P9", "points": -4, "captain": True} in out
+    assert {"id": 6, "name": "P6", "points": -6, "captain": False} in out
+    assert len(out) == 2
+
+
+def test_contributions_drop_zero_and_benched():
+    """Same multiplier, or both benched, contributes nothing."""
+    assert contributions({1: 1, 2: 0}, {1: 1, 2: 0}, {1: 5, 2: 8}, NAMES) == []
+
+
+def test_top_swings_orders_and_limits():
+    """Best two each way, biggest first."""
+    rows = [{"id": i, "name": f"P{i}", "points": p, "captain": False}
+            for i, p in enumerate([5, -3, 16, -9, 1, -1])]
+    for_me, for_them = top_swings(rows)
+    assert [r["points"] for r in for_me] == [16, 5]
+    assert [r["points"] for r in for_them] == [-9, -3]
