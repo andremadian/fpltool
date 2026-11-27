@@ -28,7 +28,8 @@ User-side prerequisites for 3B: a Vercel account (free Hobby tier), and the Supa
 - [ ] **Fix `.gitignore` so `web/src/lib/` is tracked** — the Python `lib/` rule also ignores `web/src/lib/`, so `supabaseClient.ts` has never been committed and a fresh clone can't build the PWA. Fix: add a `!web/src/lib/` exception. Left unapplied because `.gitignore` has uncommitted user edits — apply it yourself, then `git add web/src/lib/`.
 - [ ] **Backtest the projection model** — constants were tuned by hand-checked cases, never against historical points.
 - [ ] **Season-long chip planning** — chips are evaluated within the 3-GW window only.
-- [ ] **GW review** — after each GW: you vs the brief (transfers, XI, captain on actual points) and you vs each rival (transfers, captains, where points were won/lost). Start by saving every player's projection per run so projected-vs-actual can be measured; a manual GW10 review was done 2026-11-15 and prompted the transfer advice fixes.
+- [x] **GW review** (2026-11-27) — "Last GW" card: me vs the brief vs rivals on actual points; every player's projection now saved to `player_projections` (migration 0015). Spec: [superpowers/specs/2026-11-16-gw-review-design.md](superpowers/specs/2026-11-16-gw-review-design.md).
+- [ ] **Tune the model from `player_projections`** — after ~5 GWs of saved projections, measure projected vs actual (by position, minutes band, fixture strength) and adjust `brief/model.py` constants; also a season-to-date "you vs brief" scoreboard and a transfer's full 3-GW verdict.
 - [ ] **Queued-transfer awareness** — the public API can't show transfers made for the upcoming GW; the brief assumes none.
 
 ## Then (Phase 4 — the Sniper Brief)
