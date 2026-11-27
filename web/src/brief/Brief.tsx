@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useBrief } from './useBrief'
 import { loadPrefs, savePrefs, type BriefPrefs, type FreeTransfers, type Hits } from './prefs'
-import { CaptainCard, ChipsCard, RivalsCard, TransfersCard, XiCard } from './cards'
+import { CaptainCard, ChipsCard, LastGwCard, RivalsCard, TransfersCard, XiCard } from './cards'
 import type { Mode } from './types'
 
 const FT_OPTIONS: FreeTransfers[] = [1, 2, 3, 4, 5]
@@ -140,6 +140,7 @@ export function Brief({ version = 0 }: { version?: number }) {
       <CaptainCard scenario={scenario} />
       <RivalsCard scenario={scenario} rivals={brief.rivals} />
       <ChipsCard scenario={scenario} />
+      {brief.review && <LastGwCard review={brief.review} />}
     </div>
   )
 }

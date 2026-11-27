@@ -134,4 +134,64 @@ export interface BriefPayload {
   /** Keyed by `${ft}_${hits}`, e.g. '2_4'. */
   scenarios: Record<string, Scenario>
   inputs: BriefInputs
+  /** Last-GW review (absent on briefs before Nov 2026, null when it couldn't be built). */
+  review?: Review | null
+}
+
+/** A player with his actual FPL points in the reviewed GW. */
+export interface Pts {
+  id: number
+  name: string
+  points: number
+}
+
+export interface Move {
+  out: Pts
+  in: Pts
+}
+
+/** What one player swung between me and a rival (captain = the armband's extra share). */
+export interface Contrib extends Pts {
+  captain: boolean
+}
+
+export interface ReviewVsBrief {
+  /** Scenario key used, e.g. '1_0': the FT and hits I actually had. */
+  scenario: string
+  brief_points: number
+  /** My points minus the brief plan's (both net of hits). */
+  delta: number
+  my_transfers: Move[]
+  brief_transfers: Move[]
+  my_captain: Pts
+  brief_captain: Pts
+  best_in_my_xi: Pts
+  bench_points: number
+}
+
+export interface ReviewRival {
+  entry_id: number
+  player_name: string
+  team_name: string
+  rank: number
+  points: number
+  hits: number
+  chip: ChipCode | null
+  captain: Pts & { multiplier: number }
+  transfers: Move[]
+  /** My points minus his. */
+  swing: number
+  for_me: Contrib[]
+  for_them: Contrib[]
+}
+
+export interface Review {
+  gw: number
+  status: 'live' | 'final'
+  my_points: number
+  my_hits: number
+  my_chip: ChipCode | null
+  note: string | null
+  vs_brief: ReviewVsBrief | null
+  rivals: ReviewRival[]
 }

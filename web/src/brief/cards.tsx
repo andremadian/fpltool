@@ -1,5 +1,16 @@
 import { useId, useState, type ReactNode } from 'react'
-import type { ChipAdvice, ChipCode, PlayerSlot, Position, RivalRow, Scenario } from './types'
+import type {
+  ChipAdvice,
+  ChipCode,
+  Contrib,
+  Move,
+  PlayerSlot,
+  Position,
+  Review,
+  ReviewRival,
+  RivalRow,
+  Scenario,
+} from './types'
 
 const POSITIONS: Position[] = ['GKP', 'DEF', 'MID', 'FWD']
 const CHIP_NAMES: Record<ChipCode, string> = {
@@ -307,6 +318,86 @@ export function ChipsCard({ scenario }: { scenario: Scenario }) {
           ))}
         </ul>
       )}
+    </Card>
+  )
+}
+
+/** Whole points with an explicit sign, e.g. "+5" or "-3". */
+function signedInt(value: number): string {
+  return `${value >= 0 ? '+' : ''}${value}`
+}
+
+/** "A (2) → B (9)" for each move, or "none". */
+function movesText(moves: Move[]): string {
+  if (moves.length === 0) return 'none'
+  return moves.map((m) => `${m.out.name} (${m.out.points}) → ${m.in.name} (${m.in.points})`).join(', ')
+}
+
+/** "Barry +16, Trafford (C) +10" */
+function contribText(items: Contrib[]): string {
+  return items.map((c) => `${c.name}${c.captain ? ' (C)' : ''} ${signedInt(c.points)}`).join(', ')
+}
+
+function RivalReview({ rival }: { rival: ReviewRival }) {
+  return (
+    <li>
+      <span className="brief-answer">
+        {rival.player_name} {rival.points}
+        {rival.hits > 0 && ` (−${rival.hits})`} · {signedInt(rival.swing)} you
+      </span>
+      <p className="brief-reason">
+        Captain {rival.captain.name} {rival.captain.points * rival.captain.multiplier}
+        {rival.chip && ` · ${CHIP_NAMES[rival.chip] ?? rival.chip}`} · Transfers: {movesText(rival.transfers)}
+      </p>
+      {rival.for_me.length > 0 && <p className="brief-reason">Your edge: {contribText(rival.for_me)}</p>}
+      {rival.for_them.length > 0 && <p className="brief-reason">His edge: {contribText(rival.for_them)}</p>}
+    </li>
+  )
+}
+
+export function LastGwCard({ review }: { review: Review }) {
+  const vs = review.vs_brief
+
+  return (
+    <Card
+      title={`Last GW · GW${review.gw} (${review.status})`}
+      detail={
+        review.rivals.length > 0 ? (
+          <ul className="brief-list">
+            {review.rivals.map((r) => (
+              <RivalReview key={r.entry_id} rival={r} />
+            ))}
+          </ul>
+        ) : undefined
+      }
+    >
+      {vs ? (
+        <>
+          <p className="brief-answer">
+            You {review.my_points} · Brief {vs.brief_points} · {signedInt(vs.delta)}
+          </p>
+          <p className="brief-reason">
+            Transfers — you: {movesText(vs.my_transfers)} · brief: {movesText(vs.brief_transfers)}
+          </p>
+          <p className="brief-reason">
+            Captain — you: {vs.my_captain.name} ({vs.my_captain.points}) · brief: {vs.brief_captain.name} (
+            {vs.brief_captain.points}) · best in your XI: {vs.best_in_my_xi.name} ({vs.best_in_my_xi.points})
+          </p>
+          {vs.bench_points > 0 && <p className="brief-reason">Bench: {vs.bench_points} left on the bench</p>}
+        </>
+      ) : (
+        <p className="brief-answer">You {review.my_points}</p>
+      )}
+      {review.rivals.length > 0 && (
+        <ul className="brief-list">
+          {review.rivals.map((r) => (
+            <li key={r.entry_id}>
+              {r.player_name} {r.points} ({signedInt(r.swing)} you)
+            </li>
+          ))}
+        </ul>
+      )}
+      {review.note && <p className="brief-note">{review.note}</p>}
     </Card>
   )
 }
