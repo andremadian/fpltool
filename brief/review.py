@@ -113,17 +113,19 @@ def score(mults: dict[int, int], points: dict[int, int]) -> int:
 
 def contributions(mine: dict[int, int], theirs: dict[int, int], points: dict[int, int],
                   names: dict[int, str]) -> list[dict]:
-    """Per player, what he swung between me and a rival: a base entry and a separate captain entry."""
+    """Per player, what he swung between me and a rival; `captain` is the armband's share of it.
+
+    One entry per player so a rival's captain I don't own ranks by his full swing (e.g. -18),
+    not as two halves.
+    """
     out = []
     for pid in sorted(set(mine) | set(theirs)):
         m, t, pts = mine.get(pid, 0), theirs.get(pid, 0), points.get(pid, 0)
         base = (min(m, 1) - min(t, 1)) * pts
         armband = (max(m - 1, 0) - max(t - 1, 0)) * pts
-        name = names.get(pid, str(pid))
-        if base:
-            out.append({"id": pid, "name": name, "points": base, "captain": False})
-        if armband:
-            out.append({"id": pid, "name": name, "points": armband, "captain": True})
+        if base or armband:
+            out.append({"id": pid, "name": names.get(pid, str(pid)), "points": base + armband,
+                        "captain": armband})
     return out
 
 

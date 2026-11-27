@@ -115,23 +115,29 @@ NAMES = {pid: f"P{pid}" for pid in range(1, 40)}
 
 
 def test_contributions_split_captaincy():
-    """Both own 7, he captains him (9 pts): only a -9 captain entry, no base entry."""
+    """Both own 7, he captains him (9 pts): -9, all of it from the armband."""
     out = contributions({7: 1}, {7: 2}, {7: 9}, NAMES)
-    assert out == [{"id": 7, "name": "P7", "points": -9, "captain": True}]
+    assert out == [{"id": 7, "name": "P7", "points": -9, "captain": -9}]
 
 
 def test_contributions_differential():
     """I own 5 (16 pts), he doesn't: +16 base."""
     assert contributions({5: 1}, {}, {5: 16}, NAMES) == [
-        {"id": 5, "name": "P5", "points": 16, "captain": False}]
+        {"id": 5, "name": "P5", "points": 16, "captain": 0}]
 
 
 def test_contributions_respect_triple_captain_and_bench_boost():
-    """His 3x on 9 (2 pts) vs my 1x: captain entry -4. His bench-boosted 6 (6 pts): base -6."""
+    """His 3x on 9 (2 pts) vs my 1x: -4 from the armband. His bench-boosted 6 (6 pts): -6."""
     out = contributions({9: 1, 6: 0}, {9: 3, 6: 1}, {9: 2, 6: 6}, NAMES)
-    assert {"id": 9, "name": "P9", "points": -4, "captain": True} in out
-    assert {"id": 6, "name": "P6", "points": -6, "captain": False} in out
-    assert len(out) == 2
+    assert out == [{"id": 6, "name": "P6", "points": -6, "captain": 0},
+                   {"id": 9, "name": "P9", "points": -4, "captain": -4}]
+
+
+def test_contributions_rank_captain_by_total():
+    """His captain I don't own (9 pts) is one -18 entry (-9 of it armband), so it outranks a -10."""
+    out = contributions({5: 0}, {7: 2, 5: 1}, {7: 9, 5: 10}, NAMES)
+    _, for_them = top_swings(out)
+    assert for_them[0] == {"id": 7, "name": "P7", "points": -18, "captain": -9}
 
 
 def test_contributions_drop_zero_and_benched():
@@ -141,7 +147,7 @@ def test_contributions_drop_zero_and_benched():
 
 def test_top_swings_orders_and_limits():
     """Best two each way, biggest first."""
-    rows = [{"id": i, "name": f"P{i}", "points": p, "captain": False}
+    rows = [{"id": i, "name": f"P{i}", "points": p, "captain": 0}
             for i, p in enumerate([5, -3, 16, -9, 1, -1])]
     for_me, for_them = top_swings(rows)
     assert [r["points"] for r in for_me] == [16, 5]
@@ -211,10 +217,9 @@ def test_review_rival_swing_and_contributors():
     rival = _review()["rivals"][0]
     assert rival["swing"] == -3 and rival["points"] == 42
     assert rival["captain"] == {"id": 16, "name": "P16", "points": 6, "multiplier": 2}
-    assert rival["for_me"] == [{"id": 13, "name": "P13", "points": 10, "captain": True},
-                               {"id": 15, "name": "P15", "points": 1, "captain": False}]
-    assert rival["for_them"] == [{"id": 16, "name": "P16", "points": -6, "captain": False},
-                                 {"id": 16, "name": "P16", "points": -6, "captain": True}]
+    assert rival["for_me"] == [{"id": 13, "name": "P13", "points": 10, "captain": 10},
+                               {"id": 15, "name": "P15", "points": 1, "captain": 0}]
+    assert rival["for_them"] == [{"id": 16, "name": "P16", "points": -12, "captain": -6}]
 
 
 def test_review_without_brief_still_has_rivals():

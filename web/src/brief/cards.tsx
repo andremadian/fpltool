@@ -333,9 +333,11 @@ function movesText(moves: Move[]): string {
   return moves.map((m) => `${m.out.name} (${m.out.points}) → ${m.in.name} (${m.in.points})`).join(', ')
 }
 
-/** "Barry +16, Trafford (C) +10" */
+/** "Barry +16, Cherki −18 (C −9)" */
 function contribText(items: Contrib[]): string {
-  return items.map((c) => `${c.name}${c.captain ? ' (C)' : ''} ${signedInt(c.points)}`).join(', ')
+  return items
+    .map((c) => `${c.name} ${signedInt(c.points)}${c.captain ? ` (C ${signedInt(c.captain)})` : ''}`)
+    .join(', ')
 }
 
 function RivalReview({ rival }: { rival: ReviewRival }) {

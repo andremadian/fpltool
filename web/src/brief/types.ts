@@ -150,9 +150,9 @@ export interface Move {
   in: Pts
 }
 
-/** What one player swung between me and a rival (captain = the armband's extra share). */
+/** What one player swung between me and a rival; `captain` is the armband's share of `points`. */
 export interface Contrib extends Pts {
-  captain: boolean
+  captain: number
 }
 
 export interface ReviewVsBrief {
