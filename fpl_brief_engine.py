@@ -40,6 +40,7 @@ from brief.optimise import Solution, optimise
 from brief.payload import ScenarioResult, build_payload
 from brief.plans import solve_plan
 from brief.projections import projection_rows, write_projections
+from brief.review import EntryGw, build_review
 from brief.rivals import (
     Mode,
     Rival,
@@ -404,6 +405,7 @@ def compute(sb: Any, now: datetime) -> tuple[dict, list[dict]]:
     picks_gw, my_picks = found
     if picks_gw != target - 1:
         logger.info("Using my GW%d picks (GW%d was a Free Hit or missing)", picks_gw, target - 1)
+    full_history, full_transfers = my_history, my_transfers  # untrimmed, for the GW review
     my_history, my_transfers = as_of_gw(my_history, my_transfers, picks_gw)
     squad = build_my_squad(my_history, my_transfers, my_picks, players, gw1_prices(history), target)
     standings = fpl_api.fetch_league_standings(league_id)
@@ -456,9 +458,47 @@ def compute(sb: Any, now: datetime) -> tuple[dict, list[dict]]:
         hold_total=hold.raw_total, priority_sells=priority_sells,
     )
     timer.lap("payload")
+    payload["review"] = _review(sb, bootstrap, season, gameweeks, target, players, my_entry,
+                                full_history, full_transfers, rivals)
+    timer.lap("review")
     logger.info("Brief computed in %.1fs (%s)", timer.total(),
                 ", ".join(f"{name} {secs:.1f}s" for name, secs in timer.phases))
     return payload, projection_rows(projs, season, target, window, now)
+
+
+def _review(
+    sb: Any, bootstrap: dict[str, Any], season: str, gameweeks: list[Gameweek], target: int,
+    players: dict, my_entry: int, my_history: dict, my_transfers: list[dict], rivals: list[Rival],
+) -> dict | None:
+    """The last-GW review block, or None (logged) if anything about it fails."""
+    gw = target - 1
+    if gw < 2:
+        return None
+    try:
+        event = next(e for e in bootstrap["events"] if e["id"] == gw)
+        final = bool(event.get("finished")) and bool(event.get("data_checked"))
+        deadline = next(g.deadline for g in gameweeks if g.gw == gw)
+        live = fpl_api.fetch_live(gw)
+        brief = data.load_brief_before(sb, season, gw, deadline)
+        me = next(r for r in rivals if r.entry_id == my_entry)
+        my_gw = EntryGw(my_entry, me.player_name, me.team_name, me.rank, my_history,
+                        fpl_api.fetch_entry_picks(my_entry, gw), my_transfers)
+        others = []
+        for r in rivals:
+            if r.entry_id == my_entry:
+                continue
+            try:
+                others.append(EntryGw(r.entry_id, r.player_name, r.team_name, r.rank,
+                                      fpl_api.fetch_entry_history(r.entry_id),
+                                      fpl_api.fetch_entry_picks(r.entry_id, gw),
+                                      fpl_api.fetch_entry_transfers(r.entry_id)))
+            except Exception as exc:  # one rival's API failure shouldn't drop the whole review
+                logger.warning("GW%d review: skipping rival %s (%s)", gw, r.entry_id, exc)
+        return build_review(gw=gw, final=final, brief=brief, live=live, players=players,
+                            me=my_gw, rivals=others)
+    except Exception as exc:  # the review must never stop the brief being written
+        logger.warning("GW%d review not built: %s", gw, exc)
+        return None
 
 
 def _names(slots: list[dict]) -> str:

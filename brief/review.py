@@ -3,6 +3,9 @@
 Pure functions only; the engine fetches the API data and calls `build_review`.
 """
 import logging
+from dataclasses import dataclass
+
+from brief.types import Player
 
 log = logging.getLogger(__name__)
 
@@ -14,6 +17,20 @@ FT_CAP = 5
 CHIPS_KEEP_FT = {"wildcard", "freehit"}
 HIT_LEVELS = (0, 4, 8)
 XI_MIN = {"GKP": 1, "DEF": 3, "MID": 2, "FWD": 1}
+CHIP_NAMES = {"wildcard": "Wildcard", "freehit": "Free Hit", "bboost": "Bench Boost",
+              "3xc": "Triple Captain"}
+
+
+@dataclass(frozen=True)
+class EntryGw:
+    """One manager's raw FPL data for the reviewed GW (picks None = skip him)."""
+    entry_id: int
+    player_name: str
+    team_name: str
+    rank: int
+    history: dict          # raw entry/{id}/history JSON
+    picks: dict | None     # raw entry/{id}/event/{gw}/picks JSON
+    transfers: list[dict]  # raw entry/{id}/transfers JSON, any GW
 
 
 def free_transfers_for(history: dict, gw: int) -> int:
@@ -115,3 +132,122 @@ def top_swings(contribs: list[dict], n: int = 2) -> tuple[list[dict], list[dict]
     for_me = sorted((c for c in contribs if c["points"] > 0), key=lambda c: -c["points"])[:n]
     for_them = sorted((c for c in contribs if c["points"] < 0), key=lambda c: c["points"])[:n]
     return for_me, for_them
+
+
+
+def _gw_row(history: dict, gw: int) -> dict:
+    """The entry's history row for `gw` (empty if missing)."""
+    return next((r for r in history.get("current", []) if r["event"] == gw), {})
+
+
+def _chip(entry: EntryGw, gw: int) -> str | None:
+    """The chip played in `gw`, from picks or history."""
+    if entry.picks and entry.picks.get("active_chip"):
+        return entry.picks["active_chip"]
+    return next((c["name"] for c in entry.history.get("chips", []) if c.get("event") == gw), None)
+
+
+def _pts(pid: int, players: dict[int, Player], points: dict[int, int]) -> dict:
+    """A {id, name, points} block."""
+    player = players.get(pid)
+    return {"id": pid, "name": player.name if player else str(pid), "points": points.get(pid, 0)}
+
+
+def _moves(pairs: list[tuple[int, int]], players: dict[int, Player], points: dict[int, int]) -> list[dict]:
+    """Transfers as {out, in} blocks with actual points."""
+    return [{"out": _pts(o, players, points), "in": _pts(i, players, points)} for o, i in pairs]
+
+
+def _entry_transfers(entry: EntryGw, gw: int) -> list[tuple[int, int]]:
+    """(out, in) pairs made for `gw`."""
+    return [(t["element_out"], t["element_in"]) for t in entry.transfers if t.get("event") == gw]
+
+
+def _mults(entry: EntryGw, gw: int, positions: dict[int, str], minutes: dict[int, int],
+           final: bool) -> dict[int, int]:
+    """Effective multipliers of an entry's GW picks."""
+    return effective_multipliers(entry.picks["picks"], _chip(entry, gw) == "bboost", positions,
+                                 minutes, apply_subs=final)
+
+
+def _net(entry: EntryGw, gw: int) -> tuple[int, int]:
+    """(GW points minus hits, hits) from the entry's history."""
+    row = _gw_row(entry.history, gw)
+    hits = row.get("event_transfers_cost", 0)
+    return row.get("points", 0) - hits, hits
+
+
+def _brief_plan(brief: dict, key: str, positions: dict[int, str], minutes: dict[int, int],
+                points: dict[int, int], final: bool, players: dict[int, Player]) -> dict | None:
+    """The brief scenario's plan scored on actual points (None if the scenario is missing)."""
+    scen = brief.get("scenarios", {}).get(key)
+    if scen is None:
+        log.warning("Stored brief has no scenario %s; skipping the brief comparison", key)
+        return None
+    order = [s["id"] for s in scen["xi"]] + [s["id"] for s in scen["bench"]]
+    cap, vice = scen["captain"]["id"], scen["vice"]["id"]
+    picks = [{"element": pid, "position": i + 1, "multiplier": 2 if pid == cap else 1,
+              "is_captain": pid == cap, "is_vice_captain": pid == vice}
+             for i, pid in enumerate(order)]
+    mults = effective_multipliers(picks, False, positions, minutes, apply_subs=final)
+    return {"points": score(mults, points) - scen.get("hit_cost", 0),
+            "captain": _pts(cap, players, points),
+            "transfers": _moves([(t["out"]["id"], t["in"]["id"]) for t in scen["transfers"]],
+                                players, points)}
+
+
+def build_review(*, gw: int, final: bool, brief: dict | None, live: dict[int, tuple[int, int]],
+                 players: dict[int, Player], me: EntryGw, rivals: list[EntryGw]) -> dict:
+    """The payload `review` block: me vs the brief's plan and vs each rival, on actual points."""
+    points = {pid: pts for pid, (pts, _) in live.items()}
+    minutes = {pid: mins for pid, (_, mins) in live.items()}
+    positions = {pid: p.pos for pid, p in players.items()}
+    names = {pid: p.name for pid, p in players.items()}
+    my_points, my_hits = _net(me, gw)
+    my_chip = _chip(me, gw)
+    my_mults = _mults(me, gw, positions, minutes, final)
+    captain = next(p["element"] for p in me.picks["picks"] if p.get("is_captain"))
+
+    note = None
+    vs_brief = None
+    if brief is None:
+        note = f"No brief before the GW{gw} deadline"
+    else:
+        key = scenario_key_for(free_transfers_for(me.history, gw), my_hits)
+        plan = _brief_plan(brief, key, positions, minutes, points, final, players)
+        if plan is not None:
+            counted = [pid for pid, m in my_mults.items() if m >= 1]
+            best = max(counted, key=lambda pid: (points.get(pid, 0), -pid))
+            vs_brief = {
+                "scenario": key, "brief_points": plan["points"],
+                "delta": my_points - plan["points"],
+                "my_transfers": _moves(_entry_transfers(me, gw), players, points),
+                "brief_transfers": plan["transfers"],
+                "my_captain": _pts(captain, players, points), "brief_captain": plan["captain"],
+                "best_in_my_xi": _pts(best, players, points),
+                "bench_points": sum(points.get(pid, 0) for pid, m in my_mults.items() if m == 0),
+            }
+        if my_chip:
+            note = f"You played {CHIP_NAMES.get(my_chip, my_chip)}; the brief's plan is scored without one."
+
+    rows = []
+    for rival in sorted(rivals, key=lambda r: r.rank):
+        if rival.picks is None:
+            log.info("No GW%d picks for rival %s; left out of the review", gw, rival.entry_id)
+            continue
+        their_points, their_hits = _net(rival, gw)
+        their_mults = _mults(rival, gw, positions, minutes, final)
+        their_cap = next(p["element"] for p in rival.picks["picks"] if p.get("is_captain"))
+        for_me, for_them = top_swings(contributions(my_mults, their_mults, points, names))
+        rows.append({
+            "entry_id": rival.entry_id, "player_name": rival.player_name,
+            "team_name": rival.team_name, "rank": rival.rank,
+            "points": their_points, "hits": their_hits, "chip": _chip(rival, gw),
+            "captain": {**_pts(their_cap, players, points), "multiplier": their_mults.get(their_cap, 0)},
+            "transfers": _moves(_entry_transfers(rival, gw), players, points),
+            "swing": my_points - their_points, "for_me": for_me, "for_them": for_them,
+        })
+
+    return {"gw": gw, "status": "final" if final else "live", "my_points": my_points,
+            "my_hits": my_hits, "my_chip": my_chip, "note": note, "vs_brief": vs_brief,
+            "rivals": rows}

@@ -26,7 +26,7 @@ def _deadline(gw: int) -> datetime:
 def _bootstrap() -> dict:
     """A 38-GW, 8-club, 40-player bootstrap-static."""
     events = [{"id": gw, "deadline_time": _deadline(gw).isoformat().replace("+00:00", "Z"),
-               "finished": gw < TARGET} for gw in range(1, 39)]
+               "finished": gw < TARGET, "data_checked": gw < TARGET} for gw in range(1, 39)]
     events[0]["deadline_time"] = SEASON_START.isoformat().replace("+00:00", "Z")
     teams = [{"id": c, "short_name": f"C{c}"} for c in range(1, 9)]
     elements = []
@@ -97,7 +97,11 @@ def faked(monkeypatch: pytest.MonkeyPatch) -> None:
     """Replace every network and Supabase read the engine makes."""
     monkeypatch.setattr(fpl_api, "fetch_bootstrap", _bootstrap)
     monkeypatch.setattr(fpl_api, "fetch_entry_history", lambda e: {
-        "current": [{"event": gw, "bank": 20} for gw in range(1, TARGET)], "chips": []})
+        "current": [{"event": gw, "bank": 20, "points": 50, "event_transfers": 0,
+                     "event_transfers_cost": 0} for gw in range(1, TARGET)], "chips": []})
+    monkeypatch.setattr(fpl_api, "fetch_live", lambda gw: {
+        pid: (2, 90) for ids in POSITIONS.values() for pid in ids})
+    monkeypatch.setattr(data, "load_brief_before", lambda sb, season, gw, deadline: None)
     monkeypatch.setattr(fpl_api, "fetch_entry_transfers", lambda e: [])
     monkeypatch.setattr(fpl_api, "fetch_entry_picks", _fetch_picks)
     monkeypatch.setattr(fpl_api, "fetch_league_standings", lambda league: [
@@ -416,3 +420,21 @@ def test_compute_returns_projection_rows(faked: None) -> None:
     assert payload["gw"] == TARGET
     assert rows and all(r["made_for_gw"] == TARGET for r in rows)
     assert {r["gw"] for r in rows} == {10, 11, 12}
+
+
+def test_payload_has_review(faked: None) -> None:
+    """The brief carries a review of GW9 with the rival who has picks."""
+    review = fpl_brief_engine.run(object(), NOW)["review"]
+    assert review["gw"] == TARGET - 1 and review["status"] == "final"
+    assert review["vs_brief"] is None and review["note"] == f"No brief before the GW{TARGET - 1} deadline"
+    assert [r["entry_id"] for r in review["rivals"]] == [200]
+
+
+def test_review_failure_keeps_brief(faked: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A review error leaves review None; the 15 scenarios are still built."""
+    def down(gw: int) -> dict:
+        """Live endpoint down."""
+        raise requests.ConnectionError("live down")
+    monkeypatch.setattr(fpl_api, "fetch_live", down)
+    payload = fpl_brief_engine.run(object(), NOW)
+    assert payload["review"] is None and len(payload["scenarios"]) == 15

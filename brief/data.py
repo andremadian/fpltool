@@ -88,3 +88,11 @@ def load_tracked_league(sb: Any) -> tuple[int, int]:
     if not rows:
         raise RuntimeError("tracked_leagues is empty")
     return rows[0]["league_id"], rows[0]["my_fpl_team_id"]
+
+
+def load_brief_before(sb: Any, season: str, gw: int, deadline: datetime) -> dict | None:
+    """Payload of the last weekly_brief for `gw` generated before its deadline (None if none)."""
+    rows = (sb.table("weekly_brief").select("payload").eq("season", season).eq("gw", gw)
+            .lt("generated_at", deadline.isoformat()).order("generated_at", desc=True)
+            .limit(1).execute().data)
+    return rows[0]["payload"] if rows else None

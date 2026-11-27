@@ -62,6 +62,14 @@ def fetch_bootstrap() -> dict:
     return _get("bootstrap-static/").json()
 
 
+def fetch_live(gw: int) -> dict[int, tuple[int, int]]:
+    """Actual (total_points, minutes) per player for a GW, live or final."""
+    data = _get(f"event/{gw}/live/").json()
+    _sleep()
+    return {el["id"]: (el["stats"]["total_points"], el["stats"]["minutes"])
+            for el in data.get("elements", [])}
+
+
 def fetch_entry_history(entry_id: int) -> dict:
     """Fetch an entry's season history (current GWs, past seasons, chips)."""
     data = _get(f"entry/{entry_id}/history/").json()
